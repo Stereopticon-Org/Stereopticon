@@ -38,7 +38,7 @@ You do not need Node.js, git or any other developer tools to use these builds.
 
 To remove wiz3D from a game, use the bin button on the game page. It deletes only the files that were added and puts back any game files that were replaced.
 
-Settings → wiz3D shows which wiz3D version you have and offers new releases. Tick **Use wiz3D beta releases** to be offered pre-releases too. After updating, a game set up with the older version shows **Switch wiz3D here**.
+Settings → wiz3D shows which wiz3D version you have and offers new releases. Tick **Use wiz3D beta releases** to be offered pre-releases too, including wiz3D's nightly build of its newest changes. After updating, a game set up with the older version shows **Switch wiz3D here**.
 
 On each game page you can override two things for that game only:
 
@@ -57,7 +57,7 @@ When a game and display need it, Stereopticon opens [Stereo Loom](https://github
 
 ### Recompilations, PS4 ports and emulators
 
-If a game folder (or an .exe you add) holds one that wiz3D's Vulkan injector [supports](https://github.com/Stereopticon-Org/wiz3D/blob/main/wiki/API-Vulkan.md), the game page offers it and installs wiz3D next to the right program. Until wiz3D 0.4.3 is released this uses its newest beta build. RPCS3 and KytyPS5 need setting up by hand.
+If a game folder (or an .exe you add) holds one that wiz3D's Vulkan injector [supports](https://github.com/Stereopticon-Org/wiz3D/blob/main/wiki/API-Vulkan.md), the game page offers it and installs wiz3D next to the right program. Until wiz3D 0.4.3 is released this uses its newest nightly. RPCS3 and KytyPS5 need setting up by hand.
 
 ### Reports and logs
 

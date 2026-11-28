@@ -5154,7 +5154,7 @@ function portFix(game, port) {
         native_outputs: ['sbs', 'sbs_half', 'sr_weave'],
         pipeline_overrides: {},
         pros:        `Found ${port.title} in this folder. wiz3D supports it.`,
-        notes:       `${port.note ? port.note + ' ' : ''}Outputs Simulated Reality or half side-by-side. Do not run it as administrator. Until wiz3D 0.4.3 is released, this installs its newest beta build.`,
+        notes:       `${port.note ? port.note + ' ' : ''}Outputs Simulated Reality or half side-by-side. Do not run it as administrator. Until wiz3D 0.4.3 is released, this installs its newest nightly.`,
     };
 }
 // Called once the folder has been looked at.

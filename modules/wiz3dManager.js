@@ -84,11 +84,31 @@ async function fetchJson(url) {
 function toRelease(rel) {
     const asset = (rel.assets || []).find(x => /\.zip$/i.test(x.name));
     if (!asset) return null;
+    if (rel.tag_name === 'nightly-latest') return nightlyRelease(rel, asset);
     return {
         tag:         rel.tag_name,
         name:        rel.name || rel.tag_name,
         prerelease:  !!rel.prerelease,
         publishedAt: rel.published_at,
+        assetName:   asset.name,
+        assetUrl:    asset.browser_download_url,
+        size:        asset.size,
+    };
+}
+
+// wiz3D's nightly is one rolling pre-release, tagged "nightly-latest" and
+// replaced by every push. Name each build after its version, date and commit,
+// so a new one is seen as an update and old downloads are not overwritten.
+function nightlyRelease(rel, asset) {
+    const version = /(\d+\.\d+\.\d+)/.exec(rel.name || '')?.[1];
+    const stamp = /(\d{4}-\d{2}-\d{2})-([0-9a-f]{7,40})\.zip$/i.exec(asset.name);
+    if (!version || !stamp) return null;
+    return {
+        tag:         `v${version}-nightly.${stamp[1]}-${stamp[2]}`,
+        name:        rel.name,
+        prerelease:  true,
+        // The release keeps its first publishing date; the file's is this build's.
+        publishedAt: asset.updated_at || asset.created_at || rel.published_at,
         assetName:   asset.name,
         assetUrl:    asset.browser_download_url,
         size:        asset.size,
@@ -121,38 +141,9 @@ async function listReleases({ fresh = false } = {}) {
     const list = (Array.isArray(raw) ? raw : [])
         .filter(r => !r.draft)
         .map(toRelease).filter(r => r && isSupported(r.tag));
-    // The newest automatic build of main counts as a beta release.
-    const build = await latestActionsBuild().catch(() => null);
-    if (build && isSupported(build.tag) && !list.some(r => r.tag === build.tag)) list.push(build);
     list.sort((x, y) => String(y.publishedAt).localeCompare(String(x.publishedAt)));
     _listCache = { at: Date.now(), list };
     return list;
-}
-
-/**
- * The newest successful GitHub Actions build of wiz3D's main branch, as a
- * pre-release. Actions downloads normally need a GitHub sign-in, so the
- * file comes through nightly.link, a public service that serves the
- * artifacts of public repositories.
- */
-async function latestActionsBuild() {
-    const runs = await fetchJson(`https://api.github.com/repos/${REPO}/actions/workflows/release.yml/runs?branch=main&status=success&per_page=1`);
-    const run = runs?.workflow_runs?.[0];
-    if (!run) return null;
-    const arts = await fetchJson(`https://api.github.com/repos/${REPO}/actions/runs/${run.id}/artifacts`);
-    const art = (arts?.artifacts || []).find(a => !a.expired && /^wiz3D.v/i.test(a.name));
-    if (!art) return null;
-    const version = art.name.replace(/^wiz3D.v/i, '');
-    return {
-        tag:         `v${version}-build.${run.run_number}`,
-        name:        `wiz3D ${version} build ${run.run_number} (${String(run.head_sha).slice(0, 7)})`,
-        prerelease:  true,
-        actionsBuild: true,
-        publishedAt: run.updated_at || run.created_at,
-        assetName:   `${art.name}.zip`,
-        assetUrl:    `https://nightly.link/${REPO}/actions/runs/${run.id}/${encodeURIComponent(art.name)}.zip`,
-        size:        0,   // the artifact size is of the unzipped files, not the download
-    };
 }
 
 function channel() {
@@ -169,7 +160,9 @@ async function getLatestRelease({ channel: ch = channel() } = {}) {
 
 async function getRelease(tag) {
     const rel = (await listReleases()).find(r => r.tag === tag);
-    if (!rel) throw new Error(`wiz3D ${tag} is not a published release`);
+    if (!rel) throw new Error(/-(nightly|build)\./.test(tag)
+        ? `wiz3D ${tag} has been replaced by a newer nightly and is no longer on this PC. Choose another version.`
+        : `wiz3D ${tag} is not a published release`);
     return rel;
 }
 
@@ -403,5 +396,5 @@ function setCurrent(tag) {
 }
 
 module.exports = { currentDir, listReleases, getLatestRelease, getRelease, installRelease, ensureInstalled,
-                   ensureVersion, downloadedVersions, status, extractRelease, channel, isSupported,
+                   toRelease, ensureVersion, downloadedVersions, status, extractRelease, channel, isSupported,
                    listCustom, addCustom, removeCustom, setCurrent, isCustomTag };

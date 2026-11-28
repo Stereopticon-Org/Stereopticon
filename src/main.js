@@ -1021,11 +1021,16 @@ ipcMain.handle('games:addFromExe', async (event) => {
     const exe = await pickExe(event);
     if (!exe) return { success: false, canceled: true };
     try {
-        const game = userGames.addFromExe(exe);
+        // What the launcher it came from calls it (Epic, Xbox, GOG and so on).
+        const known = await gameLibraries.titleForExe(exe).catch(() => null);
+        const isPort = !!require('../modules/vulkanPorts').forExe(exe);
+        const game = userGames.addFromExe(exe, isPort ? undefined : known?.title);
         // Recognise it: the catalogue game with the same name gets matched, so
         // the added game uses its wiz3D profile and artwork straight away.
         const slug = s => String(s || '').toLowerCase().replace(/[™®©]/g, '').replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '');
-        const match = loadAllGames().find(g => slug(g.title) === slug(game.title));
+        const all = loadAllGames();
+        const match = (known?.steam_app_id && all.find(g => String(g.steam_app_id) === known.steam_app_id))
+            || all.find(g => slug(g.title) === slug(game.title));
         if (match) {
             gamePrefs.set(game.id, { details: { match_id: match.id,
                 ...(match.steam_app_id ? { steam_app_id: String(match.steam_app_id) } : {}) } });

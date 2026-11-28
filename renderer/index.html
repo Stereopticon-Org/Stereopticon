@@ -236,6 +236,12 @@
         .filter-clear{background:var(--teal);border:none;color:#fff;font-family:var(--font-body);font-size:11px;font-weight:600;border-radius:5px;padding:3px 10px;margin-left:8px;cursor:pointer;}
         .filter-clear:hover{filter:brightness(1.1);}
         .filter-row.soon{color:var(--text-faint);}
+        .library-row{display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:11.5px;color:var(--text-secondary);border-bottom:1px solid var(--glass-border);}
+        .library-row:last-of-type{border-bottom:none;}
+        .library-row.none{color:var(--text-faint);}
+        .settings-support{padding:6px 12px;background:transparent;border:1px solid var(--teal-border);color:var(--teal);border-radius:6px;font-size:11px;font-family:var(--font-display);letter-spacing:0.4px;cursor:pointer;white-space:nowrap;}
+        .settings-support:hover{background:var(--teal-glow);}
+        .hero-btn{max-width:100%;overflow:hidden;text-overflow:ellipsis;}
         .filter-soon{font-size:9.5px;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.8px;}
         /* Hero buttons live over game art — always-light text regardless of theme. */
         .hero-btn{height:38px;padding:0 16px;border-radius:8px;border:1px solid rgba(237,230,218,0.22);background:rgba(31,28,25,0.45);color:#ede6da;font-family:var(--font-body);font-size:12.5px;font-weight:500;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:all 0.15s;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(0,0,0,0.22),inset 0 1px 0 rgba(237,230,218,0.18);white-space:nowrap;text-shadow:0 1px 4px rgba(0,0,0,0.5);}
@@ -606,7 +612,10 @@
                     <span id="settingsVersion" style="text-transform:none;letter-spacing:0.1px;opacity:0.85;font-weight:400;margin-left:6px;"></span>
                 </div>
             </div>
-            <button onclick="closeSettingsModal()" style="background:none;border:none;color:var(--text-dim);font-size:18px;cursor:pointer;padding:0 4px;line-height:1;" onmouseover="this.style.color='var(--text-primary)'" onmouseout="this.style.color='var(--text-dim)'">✕</button>
+            <div style="display:flex;align-items:center;gap:12px;">
+                <button class="settings-support" title="Support Stereopticon on Open Collective" onclick="window.api.openUrl('https://opencollective.com/stereopticon')">♥ Support us</button>
+                <button onclick="closeSettingsModal()" style="background:none;border:none;color:var(--text-dim);font-size:18px;cursor:pointer;padding:0 4px;line-height:1;" onmouseover="this.style.color='var(--text-primary)'" onmouseout="this.style.color='var(--text-dim)'">✕</button>
+            </div>
         </div>
         <!-- Tab bar -->
         <div style="display:flex;gap:4px;margin-bottom:16px;flex-shrink:0;">

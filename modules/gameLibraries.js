@@ -23,6 +23,7 @@ const fsp  = fs.promises;
 const path = require('path');
 const { execFile } = require('child_process');
 const { BASE } = require('./appSettings');
+const { isInside } = require('./appPaths');
 
 const CACHE_FILE = path.join(BASE, 'cache', 'libraries.json');
 
@@ -230,6 +231,33 @@ function installedPrograms() {
     });
 }
 
+// Which maker's launcher a game in the installed-programs list belongs to,
+// for the counts in Settings (its source stays 'windows').
+const STORES = [['ea', /electronic arts/i], ['battlenet', /blizzard/i], ['rockstar', /rockstar/i],
+                ['ubisoft', /ubisoft/i], ['amazon', /amazon/i]];
+const storeOf = publisher => STORES.find(([, re]) => re.test(publisher || ''))?.[0] || null;
+
+/**
+ * What a launcher knows an .exe as: { title, steam_app_id } or null. Xbox
+ * games say so in MicrosoftGame.config above the .exe; for the rest, the
+ * library entry whose folder holds it.
+ */
+async function titleForExe(exe, entries = null) {
+    let dir = path.dirname(exe);
+    for (let up = 0; up < 4; up++, dir = path.dirname(dir)) {
+        try {
+            const xml = await fsp.readFile(path.join(dir, 'MicrosoftGame.config'), 'utf8');
+            const name = /DefaultDisplayName="([^"]+)"/i.exec(xml)?.[1];
+            if (name && !name.startsWith('ms-resource:')) return { title: name };
+        } catch { /* not here */ }
+    }
+    const list = entries || (await discoverAll()).entries;
+    const hit = list
+        .filter(e => (e.source !== 'windows' || e.listable) && isInside(exe, e.dir))
+        .sort((a, b) => b.dir.length - a.dir.length)[0];
+    return hit ? { title: hit.title, ...(hit.steam_app_id ? { steam_app_id: String(hit.steam_app_id) } : {}) } : null;
+}
+
 async function windowsPrograms() {
     const out = [];
     for (const v of await installedPrograms()) {
@@ -243,7 +271,7 @@ async function windowsPrograms() {
         // The program's icon is usually its exe ("C:\...\Game.exe,0").
         const icon = String(v.DisplayIcon || '').replace(/,\s*-?\d+$/, '').replace(/^"+|"+$/g, '');
         const exe = /\.exe$/i.test(icon) && !/unins|setup|install|launcher/i.test(path.basename(icon)) ? icon : null;
-        out.push({ source: 'windows', title: String(v.DisplayName).replace(/\s*\(version [^)]*\)$/i, ''), dir,
+        out.push({ source: 'windows', store: storeOf(v.Publisher), title: String(v.DisplayName).replace(/\s*\(version [^)]*\)$/i, ''), dir,
                    publisher: v.Publisher || '', listable: looksLikeGame, exe });
     }
     return out;
@@ -339,7 +367,10 @@ async function scan(targets, { folderMatches }) {
 
     // Games found per launcher (catalogue matches and others), for Settings.
     const sources = {};
-    for (const e of [...used, ...extras]) sources[e.source] = (sources[e.source] || 0) + 1;
+    for (const e of [...used, ...extras]) {
+        const k = e.store || e.source;
+        sources[k] = (sources[k] || 0) + 1;
+    }
     const result = { at: Date.now(), paths, exes, steamIds, launchUrls, extras, steamLibraries: libs, sources };
     try {
         await fsp.mkdir(path.dirname(CACHE_FILE), { recursive: true });
@@ -352,4 +383,4 @@ function cached() {
     try { return JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch { return null; }
 }
 
-module.exports = { scan, cached, discoverAll, steamLibraries, parseReg, slugOf };
+module.exports = { titleForExe, scan, cached, discoverAll, steamLibraries, parseReg, slugOf };

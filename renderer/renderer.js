@@ -994,9 +994,8 @@ async function offerWiz3DUpdateHere(fixId) {
         const pathChanged    = !!wantedPath && installedPath !== wantedPath;
         const versionChanged = !!wanted && record.wiz3dVersion !== wanted;
         if (!pathChanged && !versionChanged) return;
-        btn.textContent = pathChanged
-            ? '⟳ Reinstall wiz3D with the chosen path'
-            : `⇧ Switch wiz3D here (${record.wiz3dVersion} → ${wanted})`;
+        btn.textContent = pathChanged ? '⟳ Reinstall with chosen path' : '⇧ Switch wiz3D here';
+        btn.title = pathChanged ? 'Reinstall wiz3D with the render path you chose' : `${record.wiz3dVersion} → ${wanted}`;
         btn.className   = 'hero-btn hero-btn-secondary';
         btn.disabled    = false;
         btn.onclick     = reinstallWiz3DHere;
@@ -3226,10 +3225,10 @@ function renderFilterPane() {
     for (const group of FILTER_GROUPS) {
         const items = visibleFilterItems(group);
         if (!items.length) continue;
-        const soonRow = item => `<button class="filter-row soon" data-soon="${item.id}" title="Not released yet">
+        const soonRow = item => `<button class="filter-row soon" data-soon="${item.id}" title="Coming soon">
                     <span class="filter-row-icon">${item.icon}</span>
                     <span class="filter-row-label">${item.label}</span>
-                    <span class="filter-soon">Not yet</span>
+                    <span class="filter-soon">Coming soon</span>
                 </button>`;
         const isCollapsed = collapsed.has(group.title);
         // Group header is a clickable row that toggles collapse state.
@@ -3278,7 +3277,7 @@ function renderFilterPane() {
             const soon = e.target.closest('[data-soon]');
             if (soon) {
                 const item = FILTER_GROUPS.flatMap(g => g.items).find(i => i.id === soon.dataset.soon);
-                showNotice(`${item.soon} is not implemented yet.`);
+                showNotice(`${item.soon} is coming soon.`);
                 return;
             }
             const row = e.target.closest('.filter-row');
@@ -3481,7 +3480,9 @@ window.hideGame = function(id) {
     renderSidebar(gamesData);
 };
 
+let wantedGameId = null;    // the last game picked: a slower load must not take over
 function selectGame(game) {
+    wantedGameId = game?.id ?? null;
     // A game's folder is remembered only when you browse to it or type it
     // (the handlers on #browsePathBtn and #installPath). Saving whatever the
     // box showed on every switch stored guessed defaults, which then beat
@@ -3491,6 +3492,7 @@ function selectGame(game) {
     // Cache it on `game._full` so re-selecting doesn't re-hit IPC.
     if (game && !game._full) {
         window.api.loadGameOne(game.id).then(full => {
+            if (wantedGameId !== game.id) return;
             if (full) {
                 // Merge full data onto the light row in-place so any sidebar
                 // references keep working.
@@ -3500,7 +3502,7 @@ function selectGame(game) {
             } else {
                 _continueSelectGame(game);
             }
-        }).catch(() => _continueSelectGame(game));
+        }).catch(() => { if (wantedGameId === game.id) _continueSelectGame(game); });
         return;
     }
     _continueSelectGame(game);
@@ -3508,6 +3510,7 @@ function selectGame(game) {
 
 function _continueSelectGame(game) {
     selectedGame    = game;
+    _renderSidebarWindow();     // move the highlight
     // Many of the imported compat-database entries (7,000+ stubs from the
     // Airtable export) have no `fixes` yet — only community-rating data.
     // Default `selectedProfile` to null in that case; renderDetailView()
@@ -3690,6 +3693,8 @@ function wiz3dStatusHtml(fix) {
     if (!fix || !isWiz3DType(fix.type)) return '';
     // The website's status is the latest tested result, so it comes first.
     const site = siteEntryFor(selectedGame);
+    // Nothing is said about games nobody has rated yet.
+    if ((site ? site.status : fix.wiz3d_status) === 'untested') return '';
     if (site) {
         const t = WIZ3D_STATUS_TEXT[site.status] || { label: String(site.status).replace(/[<>&"]/g, ''), colour: 'var(--text-dim)', tip: '' };
         const folder = (site.install || [])[0];
@@ -3697,8 +3702,8 @@ function wiz3dStatusHtml(fix) {
         return `<div class="detail-hero-credits" title="${tip}">wiz3D: <span style="color:${t.colour};font-weight:600;">${t.label}</span>` +
                ` <a href="#" class="fix-credit-link" onclick="window.api.openUrl('https://stereopticon.org/#game-${site.slug}');return false;">on stereopticon.org ↗</a></div>`;
     }
-    const s = WIZ3D_STATUS_TEXT[fix.wiz3d_status] ||
-              { label: 'Unknown', colour: 'var(--text-dim)', tip: 'From the 3D compatibility database; wiz3D has not rated it.' };
+    const s = WIZ3D_STATUS_TEXT[fix.wiz3d_status];
+    if (!s) return '';
     return `<div class="detail-hero-credits" title="${s.tip}">wiz3D: <span style="color:${s.colour};font-weight:600;">${s.label}</span></div>`;
 }
 
@@ -3793,7 +3798,7 @@ function drawDetailView() {
 
     const grad = gameGradient(selectedGame.id);
     const compatCls = compatClassFor(selectedGame);
-    const compatLabel = compatCls === 'compat-native' ? 'Installed' : compatCls === 'compat-fix' ? 'Available' : 'Untested';
+    const compatLabel = compatCls === 'compat-native' ? 'Installed' : compatCls === 'compat-fix' ? 'Available' : '';
     const posterUrl = gameArtUrl(selectedGame, 'poster');
     const heroUrl   = gameArtUrl(selectedGame, 'hero');
     const headerUrl = gameArtUrl(selectedGame, 'header');
@@ -3813,13 +3818,12 @@ function drawDetailView() {
             <div class="detail-hero-content">
                 <div class="detail-hero-thumb" data-initial="${initial}" style="background:${gradFallback};">${thumbArtHtml}</div>
                 <div class="detail-hero-text">
-                    <div class="detail-hero-compat"><span class="game-compat-dot ${compatCls}"></span>${compatLabel}</div>
+                    ${compatLabel ? `<div class="detail-hero-compat"><span class="game-compat-dot ${compatCls}"></span>${compatLabel}</div>` : ''}
                     <div class="detail-hero-title">${selectedGame.title}</div>
                     <div class="detail-hero-meta">${selectedGame.developer ? `Studio: <span class="hero-meta-value">${selectedGame.developer}</span>` : ''}</div>
                     ${wiz3dStatusHtml(selectedProfile)}
                 </div>
                 <div class="detail-hero-actions">
-                    <button class="hero-btn hero-btn-ghost" title="Game details: name, artwork, API" onclick="openDetailsModal()">⚙</button>
                     <button id="btnInstallFix" class="hero-btn hero-btn-secondary" onclick="handleInstallClick()">⇩ Install Fix</button>
                     <button id="btnLaunchGame" class="hero-btn hero-btn-primary" onclick="handleLaunchClick()">▶ Launch</button>
                     <button id="btnUninstallMain" class="hero-btn hero-btn-ghost" title="Uninstall Fix" onclick="handleUninstallClick()" style="display:none;">🗑</button>
@@ -3853,6 +3857,7 @@ function drawDetailView() {
                                 <path d="M2 4.5 a1 1 0 0 1 1 -1 h3.2 l1.6 1.8 H13 a1 1 0 0 1 1 1 v6 a1 1 0 0 1 -1 1 H3 a1 1 0 0 1 -1 -1 Z"/>
                             </svg>
                         </button>
+                        <button id="gameDetailsBtn" class="action-btn btn-launch-dim" title="Game details: name, artwork, API" onclick="openDetailsModal()" style="height:34px;width:34px;padding:0;flex-shrink:0;font-size:15px;display:flex;align-items:center;justify-content:center;">⚙</button>
                     </div>
                 </div>
             </div>
@@ -5114,7 +5119,7 @@ function tryWiz3DFix(game) {
         const unsupported = wiz3DUnsupportedApi(game);
         game._tryFix = {
             id:          `${game.id}__wiz3d_try`,
-            name:        unsupported ? `wiz3D (${unsupported} not supported yet)` : 'wiz3D (untested)',
+            name:        unsupported ? `wiz3D (${unsupported} not supported yet)` : 'wiz3D',
             type:        'wiz3d_wrapper',
             cost:        'free',
             authors:     ['wiz3D contributors'],
@@ -5130,8 +5135,8 @@ function tryWiz3DFix(game) {
             unsupported_api: unsupported,
             pros:        unsupported
                 ? `This game uses ${unsupported}, which wiz3D cannot put into 3D yet. If the game has its own 3D mode, use that; otherwise check stereopticon.org for news.`
-                : 'Nobody has reported on this game with wiz3D yet. Stereopticon picks the stereo injector ' +
-                  'from the game\'s graphics API; choose another render path below if it does not work.',
+                : 'Stereopticon picks the stereo injector from the game\'s graphics API; ' +
+                  'choose another render path below if it does not work.',
             notes:       unsupported ? '' : 'Please use Report a result after trying it, so the next person knows what to expect.',
         };
     }
@@ -6262,18 +6267,25 @@ window.runScanAll = runScanAll;
 
 // Settings → General → Game libraries: what was found where, and any Steam
 // library that is listed but not connected (an unplugged drive).
-const SOURCE_NAMES = { steam: 'Steam', epic: 'Epic Games', gog: 'GOG', ubisoft: 'Ubisoft Connect',
-                       xbox: 'Xbox app', windows: 'Other (EA app, Battle.net, standalone)' };
+// In the order shown. All but the last two appear even with nothing found, so
+// you can see they were looked for.
+const SOURCE_NAMES = { steam: 'Steam', epic: 'Epic Games', xbox: 'Xbox', gog: 'GOG', ubisoft: 'Ubisoft',
+                       ea: 'EA', battlenet: 'Battle.net', rockstar: 'Rockstar', amazon: 'Amazon', windows: 'Other' };
+const OPTIONAL_SOURCES = ['amazon', 'windows'];
 async function renderGameLibrariesPanel() {
     const box = document.getElementById('gameLibrariesBody');
     if (!box) return;
     const r = _lastScan || await window.api.gameLastScan();
     if (!r) { box.textContent = 'Not scanned yet.'; return; }
     const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const counts = Object.entries(r.sources || {}).sort((x, y) => y[1] - x[1])
-        .map(([k, v]) => `<div class="shortcut-row"><kbd>${esc(SOURCE_NAMES[k] || k)}</kbd><span>${v} game${v !== 1 ? 's' : ''}</span></div>`).join('');
+    const found = r.sources || {};
+    const counts = Object.keys(SOURCE_NAMES).filter(k => found[k] || !OPTIONAL_SOURCES.includes(k))
+        .map(k => {
+            const v = found[k] || 0;
+            return `<div class="library-row${v ? '' : ' none'}"><span>${SOURCE_NAMES[k]}</span><span>${v ? `${v} game${v !== 1 ? 's' : ''}` : 'none found'}</span></div>`;
+        }).join('');
     const offline = (r.steamLibraries || []).filter(l => !l.available);
-    box.innerHTML = (counts || '<div style="font-size:11px;color:var(--text-dim);">No games found yet.</div>') +
+    box.innerHTML = counts +
         (offline.length ? `<div style="font-size:10.5px;color:var(--text-dim);margin-top:8px;line-height:1.5;">Steam also lists ${offline.map(l => esc(l.path)).join(', ')}, which is not connected, so its games are not shown until the drive is back.</div>` : '');
 }
 

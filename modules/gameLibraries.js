@@ -183,21 +183,34 @@ async function msGameConfig(dir) {
     } catch { return {}; }
 }
 
+// <drive>:\.GamingRoot names the Xbox app's game folder on that drive, which
+// can be renamed: "RGBX", a count, then null-terminated UTF-16 names.
+function parseGamingRoot(buffer) {
+    if (!buffer || buffer.length < 10 || buffer.toString('latin1', 0, 4) !== 'RGBX') return [];
+    return buffer.subarray(8).toString('utf16le').split('\u0000').map(n => n.trim()).filter(n => n && !/[<>:"|?*]/.test(n));
+}
+
 async function xboxGames() {
     const out = [];
     const dirs = new Set();
-    // The Xbox app's default library folders on every drive...
+    // The Xbox app's library folders on every drive...
     for (const letter of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
-        const root = `${letter}:\\XboxGames`;
-        for (const e of await readdirSafe(root)) {
-            if (!e.isDirectory() || /^GameSave$/i.test(e.name)) continue;
-            const content = path.join(root, e.name, 'Content');
-            dirs.add((await exists(content)) ? content : path.join(root, e.name));
+        const drive = `${letter}:\\`;
+        const names = new Set(['XboxGames']);
+        try { for (const n of parseGamingRoot(await fsp.readFile(drive + '.GamingRoot'))) names.add(n); }
+        catch { /* no Xbox library on this drive */ }
+        for (const root of [...names].map(n => path.join(drive, n))) {
+            for (const e of await readdirSafe(root)) {
+                if (!e.isDirectory() || /^GameSave$/i.test(e.name)) continue;
+                const content = path.join(root, e.name, 'Content');
+                dirs.add((await exists(content)) ? content : path.join(root, e.name));
+            }
         }
     }
     // ...and the install folders Gaming Services records, which can be anywhere.
     for (const b of parseReg(await regQuery('HKLM\\SOFTWARE\\Microsoft\\GamingServices\\PackageRepository\\Root'))) {
-        for (const v of Object.values(b.values)) {
+        for (const raw of Object.values(b.values)) {
+            const v = String(raw).replace(/^\\\\\?\\/, '');
             if (/^[A-Z]:\\/i.test(v) && !/\\WindowsApps\\/i.test(v) && await exists(v)) dirs.add(v.replace(/\\+$/, ''));
         }
     }
@@ -383,4 +396,4 @@ function cached() {
     try { return JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch { return null; }
 }
 
-module.exports = { titleForExe, scan, cached, discoverAll, steamLibraries, parseReg, slugOf };
+module.exports = { parseGamingRoot, titleForExe, scan, cached, discoverAll, steamLibraries, parseReg, slugOf };

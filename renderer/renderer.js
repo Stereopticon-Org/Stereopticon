@@ -2650,7 +2650,7 @@ function filterAndSortGames(games) {
     // predicate → if so, hide it.
     // Only chips shown in the filter pane count: an exclusion saved for a
     // chip that is now hidden (an output, say) must not hide games unseen.
-    const shownIds = new Set(FILTER_GROUPS.flatMap(g => visibleFilterItems(g).map(i => i.id)));
+    const shownIds = new Set(FILTER_GROUPS.flatMap(g => visibleFilterItems(g).filter(i => !i.soon).map(i => i.id)));
     const excludePredicates = [...excluded].filter(id => shownIds.has(id)).map(buildFilterPredicate).filter(Boolean);
 
     // The filters switched on (only ones the pane is showing).
@@ -3031,7 +3031,8 @@ const FILTER_GROUPS = [
         { id: 'mod_native_3d', label: 'Own 3D mode (in-game)',  icon: '◆' },
         { id: 'mod_hd3d',     label: 'AMD HD3D',                icon: '◆' },
         { id: 'mod_3dv_dm',   label: '3D Vision Direct Mode',   icon: '◈' },
-        { id: 'mod_ogl_qbs',  label: 'OpenGL Quad-Buffer',      icon: '▣' },
+        { id: 'mod_ogl_qbs',  label: 'OpenGL Quad-Buffer Stereo', icon: '▣' },
+        { id: 'mod_3dv_auto', label: '3D Vision Automatic-Aware', icon: '◈' },
     ]},
     { title: 'Stereo Injector', items: [
         { id: 'injector_all', label: 'All injector games', icon: '▪' },
@@ -3040,8 +3041,8 @@ const FILTER_GROUPS = [
         { id: 'api_dx9',    label: 'DirectX 9',           icon: '▪' },
         { id: 'api_dx10',   label: 'DirectX 10',          icon: '▪' },
         { id: 'api_dx11',   label: 'DirectX 11',          icon: '▪' },
-        { id: 'api_dx12',   label: 'DirectX 12',          icon: '▪' },
-        { id: 'api_opengl', label: 'OpenGL',              icon: '◇' },
+        { id: 'api_dx12',   label: 'DirectX 12',          icon: '▪', soon: 'wiz3D\'s DirectX 12 stereo injector' },
+        { id: 'api_opengl', label: 'OpenGL',              icon: '◇', soon: 'wiz3D\'s OpenGL stereo injector' },
         { id: 'api_vulkan', label: 'Vulkan',              icon: '◇' },
     ]},
     { title: 'wiz3D status', items: [
@@ -3183,7 +3184,7 @@ const NATIVE_WIZ3D_TYPES = ['wiz3d_hd3d', 'wiz3d_3dvision_dm', 'wiz3d_opengl'];
 // The switched-on filters, with what each tests.
 function selectedFilters() {
     return FILTER_GROUPS.flatMap(group => visibleFilterItems(group)
-        .filter(item => activeFilters.has(item.id))
+        .filter(item => activeFilters.has(item.id) && !item.soon)
         .map(item => ({ group: group.title, all: !!group.all, label: item.label, test: buildFilterPredicate(item.id) })));
 }
 function buildFilterPredicate(id) {
@@ -3194,7 +3195,9 @@ function buildFilterPredicate(id) {
     if (id === 'installed') return g => installedGameIds.has(g.id);
     if (id === 'injector_all') return g => (g.fix_types || []).some(t => t === 'wiz3d_wrapper' || t === 'wiz3d_vulkan')
         || installedFixIds.has(`${g.id}__wiz3d_try`) || installedFixIds.has(`${g.id}__wiz3d_vulkan`);
-    if (id === 'native_all') return g => (g.fix_types || []).some(t => NATIVE_WIZ3D_TYPES.includes(t) || t === 'native_3d');
+    // wiz3D's list of games that talk to 3D Vision Automatic, kept on stereopticon.org.
+    if (id === 'mod_3dv_auto') return g => g.site_source === '3dv-auto';
+    if (id === 'native_all') return g => g.site_source === '3dv-auto' || (g.fix_types || []).some(t => NATIVE_WIZ3D_TYPES.includes(t) || t === 'native_3d');
     if (id === 'on_pc') return g => !!(g.user_game || window._scannedPaths?.[g.id]);
     if (id.startsWith('api_')) {
         const api = id.slice('api_'.length);
@@ -3223,6 +3226,11 @@ function renderFilterPane() {
     for (const group of FILTER_GROUPS) {
         const items = visibleFilterItems(group);
         if (!items.length) continue;
+        const soonRow = item => `<button class="filter-row soon" data-soon="${item.id}" title="Not released yet">
+                    <span class="filter-row-icon">${item.icon}</span>
+                    <span class="filter-row-label">${item.label}</span>
+                    <span class="filter-soon">Not yet</span>
+                </button>`;
         const isCollapsed = collapsed.has(group.title);
         // Group header is a clickable row that toggles collapse state.
         html += `<div class="filter-group"><div class="filter-group-label is-collapsible" data-group="${group.title}">
@@ -3230,6 +3238,7 @@ function renderFilterPane() {
         </div>`;
         if (!isCollapsed) {
             for (const item of items) {
+                if (item.soon) { html += soonRow(item); continue; }
                 const isActive    = item.sort ? sortMode === item.sort
                     : item.id === 'all' ? !activeFilters.size
                     : activeFilters.has(item.id);
@@ -3266,6 +3275,12 @@ function renderFilterPane() {
             }
             // Filter chip activation.
             if (e.target.closest('#clearFilters')) return;
+            const soon = e.target.closest('[data-soon]');
+            if (soon) {
+                const item = FILTER_GROUPS.flatMap(g => g.items).find(i => i.id === soon.dataset.soon);
+                showNotice(`${item.soon} is not implemented yet.`);
+                return;
+            }
             const row = e.target.closest('.filter-row');
             if (!row || !row.dataset.filter) return;
             window.setLibraryFilter(row.dataset.filter, row.dataset.sort || '');
@@ -3275,7 +3290,7 @@ function renderFilterPane() {
     if (sub) {
         const count = selectedFilters().length + (sortMode !== 'alpha' ? 1 : 0);
         sub.innerHTML = count
-            ? `${count} active · <a href="#" id="clearFilters" class="about-link" onclick="setLibraryFilter('all');return false;">Clear</a>`
+            ? `${count} active <button id="clearFilters" class="filter-clear" onclick="setLibraryFilter('all')">Clear filters</button>`
             : 'Pick one or several';
     }
 }
@@ -3655,7 +3670,8 @@ async function loadSiteGames() {
     _siteByName = new Map((r.data?.games || []).map(g => [siteKey(g.name), g]));
     for (const row of gamesData || []) {
         const e = siteEntryFor(row);
-        if (e) row.site_status = e.status; else delete row.site_status;
+        if (e) { row.site_status = e.status; row.site_source = e.source; }
+        else { delete row.site_status; delete row.site_source; }
     }
     renderSidebar(gamesData);
     if (selectedGame && selectedProfile) { renderDetailView(); updateBottomBar(); }
@@ -3701,12 +3717,33 @@ function renderDetailView() {
     renderLoomInfo();
 }
 
+// A copy of the hero's art behind the page: it shows where the scrollbar is.
+let heroWatch = null;
+function drawHeroBackdrop() {
+    const back = document.getElementById('heroBackdrop');
+    const scroller = document.getElementById('detail-area');
+    const hero = document.querySelector('#detail-content .detail-hero');
+    if (!back || !scroller || !hero) return;
+    back.innerHTML = [...hero.querySelectorAll('.detail-hero-cover, .detail-hero-fade, .detail-hero-sides')].map(e => e.outerHTML).join('');
+    const place = () => {
+        back.style.height = hero.offsetHeight + 'px';
+        back.style.transform = `translateY(${-scroller.scrollTop}px)`;
+    };
+    heroWatch?.disconnect();
+    heroWatch = new ResizeObserver(place);
+    heroWatch.observe(hero);
+    scroller.onscroll = place;
+    place();
+}
+
 function drawDetailView() {
     // Defensive guard: any game that somehow ended up with zero fix profiles
     // (shouldn't happen after the CSV importer maps softwares to fix types,
     // but safe to handle). Show a compact message inside the normal layout
     // rather than an entire custom hero.
     if (!selectedProfile) {
+        document.getElementById('pageCredits').innerHTML = '';
+        document.getElementById('heroBackdrop').innerHTML = '';
         detailArea.innerHTML = `
             <div style="padding:48px 32px;text-align:center;color:var(--text-dim);font-size:13px;">
                 <div style="font-family:var(--font-display);font-size:14px;color:var(--text-secondary);margin-bottom:6px;">${selectedGame.title}</div>
@@ -3779,7 +3816,6 @@ function drawDetailView() {
                     <div class="detail-hero-compat"><span class="game-compat-dot ${compatCls}"></span>${compatLabel}</div>
                     <div class="detail-hero-title">${selectedGame.title}</div>
                     <div class="detail-hero-meta">${selectedGame.developer ? `Studio: <span class="hero-meta-value">${selectedGame.developer}</span>` : ''}</div>
-                    <div class="detail-hero-credits">Fix Credits: ${authorsHtml}</div>
                     ${wiz3dStatusHtml(selectedProfile)}
                 </div>
                 <div class="detail-hero-actions">
@@ -3846,6 +3882,8 @@ function drawDetailView() {
                 ${issuesHtml}
             </div>
         </div>`;
+    document.getElementById('pageCredits').innerHTML = `Fix Credits: ${authorsHtml}`;
+    drawHeroBackdrop();
     updateConfigBar();
     customizeAllPendingSelects();   // hero & fix-profile select were just rebuilt
     loadWiz3DGameOptions().catch(e => console.warn('[wiz3D options]', e));
@@ -5052,9 +5090,9 @@ function visibleFixes(game) {
     }
     return shown;
 }
-// Graphics APIs wiz3D can inject into. A game that only uses others (DirectX 12,
-// Vulkan) is marked "not supported yet" instead of being offered an injector.
-const WIZ3D_APIS = ['dx7', 'dx8', 'dx9', 'dx10', 'dx11', 'opengl'];
+// Graphics APIs wiz3D's injector covers. A game that only uses others (DirectX 12,
+// OpenGL, Vulkan) is marked "not supported yet" instead of being offered one.
+const WIZ3D_APIS = ['dx7', 'dx8', 'dx9', 'dx10', 'dx11'];
 function gameApis(game) {
     const list = [...(game?.graphics_apis || [])];
     for (const a of [].concat(game?.graphics_api || [])) {

@@ -1,6 +1,6 @@
 {
   "id": "wiz3d_opengl",
-  "name": "wiz3D OpenGL Quad-Buffer",
+  "name": "wiz3D OpenGL Quad-Buffer Stereo",
   "category": "dx_injector",
   "status": "active",
   "cost": "free",

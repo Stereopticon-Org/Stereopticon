@@ -26,6 +26,7 @@ const WIZ3D_PATHS = {
     '3dv-dx9':       { label: '3D Vision Direct (DX9)',         type: 'wiz3d_3dvision_dm', api: 'DX9'  },
     '3dv-dx10':      { label: '3D Vision Direct (DX10)',        type: 'wiz3d_3dvision_dm', api: 'DX10' },
     '3dv-dx11':      { label: '3D Vision Direct (DX11)',        type: 'wiz3d_3dvision_dm', api: 'DX11' },
+    'vulkan':        { label: 'Stereo Injector (Vulkan)',       type: 'wiz3d_vulkan',      api: 'Vulkan' },
     'opengl':        { label: 'OpenGL Quad-Buffer Stereo',      type: 'wiz3d_opengl',      api: 'OpenGL' },
 };
 

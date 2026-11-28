@@ -392,6 +392,9 @@ function resolveWiz3DTarget(profile, game, pe) {
                 ? `wiz3D's stereo injector does not support ${api.toUpperCase()} games yet.`
                 : `Could not tell which graphics API this game uses, so wiz3D cannot pick its files. ` +
                   `Choose a render path (for example Stereo Injector DX10/11) on the game page and install again.` };
+        case 'wiz3d_vulkan':
+            if (arch === 'x86') return { error: "wiz3D's Vulkan injector is 64-bit only, but this program is 32-bit." };
+            return { rel: ['Stereo-Injector', 'Vulkan', '64-bit'], api: 'vulkan', arch, sources };
         case 'wiz3d_hd3d':
             return { rel: ['HD3D', bits], api, arch, sources };
         case 'wiz3d_opengl':
@@ -433,7 +436,21 @@ async function installWiz3D(profile, gamePath, exeName, onProgress, beforeWrite,
     const target = resolveWiz3DTarget(gamePrefs.applyWiz3DPath(profile, choice.path), game, pe);
     if (target.error) return { success: false, message: target.error };
 
-    const srcDir = path.join(wiz.dir, ...target.rel);
+    let srcDir = path.join(wiz.dir, ...target.rel);
+    // The Vulkan injector is newer than the last full release: unless a version
+    // was chosen, take the newest build, which may be a beta.
+    if (!fs.existsSync(srcDir) && target.api === 'vulkan' && !choice.version) {
+        try {
+            const newest = (await wiz3dManager.listReleases())[0];
+            if (newest && newest.tag !== wiz.tag) {
+                wiz = await wiz3dManager.ensureVersion(newest.tag, p =>
+                    onProgress({ stage: 'download', status: p.stage, percent: Math.round(5 + (p.percent || 0) * 0.6), message: p.message }));
+                srcDir = path.join(wiz.dir, ...target.rel);
+            }
+        } catch (e) {
+            return { success: false, message: `Could not download a wiz3D build with the Vulkan injector:\n${e.message}` };
+        }
+    }
     if (!fs.existsSync(srcDir)) {
         return { success: false, message: `wiz3D ${wiz.tag} has no ${target.rel.join('\\')} folder.` };
     }

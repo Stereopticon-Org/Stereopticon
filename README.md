@@ -31,7 +31,7 @@ You do not need Node.js, git or any other developer tools to use these builds.
 
 ## Using it
 
-1. **Pick your display and output** in Settings (the gear, bottom left): for example Simulated Reality for an Acer SpatialLabs or Samsung Odyssey 3D, Half Side-by-Side for a 3D TV or AR glasses, or Anaglyph for red/cyan glasses.
+1. **Pick your display and output** in Settings (the gear, bottom left): for example Simulated Reality for an Acer SpatialLabs or Samsung Odyssey 3D, Half Side-by-Side for a 3D TV or AR glasses, or Anaglyph for red/cyan glasses. Games then use that display's output; if you change the output, **Restore display output** puts it back.
 2. **Choose a game** from the library. It lists the games wiz3D has an entry for; the **wiz3D status** filters show which are reported working. Games installed through Steam are found automatically; for others, set the game folder with the folder button.
 3. **Install wiz3D** for that game. The first time, Stereopticon downloads the latest wiz3D release from GitHub. It reads the game's .exe to pick the right build (DirectX version, 32-bit or 64-bit) and copies it next to the .exe.
 4. **Launch**. Stereopticon writes your output mode into wiz3D's config just before the game starts.
@@ -50,6 +50,14 @@ Changing either on an installed game turns the install button into **Reinstall**
 ### Games that are not in the list
 
 The library also shows every Steam game installed on your PC, and any game you add with the **+** button (pick its .exe). Games without a wiz3D entry get an untested wiz3D fix; Stereopticon reads the .exe to pick the injector, and you can choose another render path or a different .exe on the game page.
+
+### Stereo Loom
+
+When a game and display need it, Stereopticon opens [Stereo Loom](https://github.com/Stereopticon-Org/StereoLoom) at the same time as the game (the button reads **Launch + Stereo Loom**) and tells you what to choose in it: for example Anaglyph in, Leia SR out, for a game whose own 3D is anaglyph only. Zondision displays are driven through it. Its keys are under Settings → Shortcuts.
+
+### Recompilations, PS4 ports and emulators
+
+If a game folder (or an .exe you add) holds one that wiz3D's Vulkan injector [supports](https://github.com/Stereopticon-Org/wiz3D/blob/main/wiki/API-Vulkan.md), the game page offers it and installs wiz3D next to the right program. Until wiz3D 0.4.3 is released this uses its newest beta build. RPCS3 and KytyPS5 need setting up by hand.
 
 ### Reports and logs
 

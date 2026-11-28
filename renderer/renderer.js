@@ -143,9 +143,8 @@ document.querySelectorAll('#displayDropdown .dd-option').forEach(opt => {
         setSelectedDisplay(this);
         try { localStorage.setItem(SELECTED_DISPLAY_KEY, this.dataset.value); } catch { /* storage unavailable */ }
         closeAllDropdowns();
-        // Auto-select the correct output mode using data-output if present, else fall back to value
-        const outputKey = this.dataset.output || this.dataset.value;
-        applyDisplayToOutput(outputKey);
+        // A newly chosen display starts on its own output.
+        restoreDisplayOutput();
     });
 });
 
@@ -158,33 +157,45 @@ try {
     if (opt) setSelectedDisplay(opt);
 } catch { /* storage unavailable */ }
 
-function applyDisplayToOutput(displayValue) {
-    if (!displayValue || displayValue === 'none') {
-        // Reset label if none selected
-        document.getElementById('displayLabel').textContent = 'Display: None Selected';
-        return;
-    }
-    const mapping = DISPLAY_TO_OUTPUT[displayValue];
-    if (!mapping) return;
-    // Find the matching option (not disabled)
-    const opts = Array.from(primarySelect.options);
-    const match = opts.find(o => o.value === mapping.output && !o.disabled);
-    if (match) {
-        primarySelect.value = mapping.output;
-        primarySelect.dispatchEvent(new Event('change'));
-        // Set sub-option after updateSubOptions has rebuilt the sub-select
-        if (mapping.sub) {
-            setTimeout(() => {
-                const subOpts = Array.from(subSelect.options);
-                const subMatch = subOpts.find(o => o.value === mapping.sub || o.text === mapping.sub);
-                if (subMatch) {
-                    subSelect.value = subMatch.value;
-                    subSelect.dispatchEvent(new Event('change'));
-                }
-            }, 0);
+// What the selected display takes: { output, sub }, or null.
+function selectedDisplayMode() {
+    return DISPLAY_TO_OUTPUT[window._selectedDisplayOutput || selectedDisplay] || null;
+}
+// The output games use: the display's own, unless changed for that display.
+function currentGlobalOutput() {
+    return OutputRules.globalOutput(selectedDisplay, selectedDisplayMode(), loadGlobalOutputSettings());
+}
+// Put the global output into the two selects without recording it as a choice.
+function applyGlobalOutput() {
+    const want = currentGlobalOutput();
+    const primary = document.getElementById('primaryOutput');
+    const sub = document.getElementById('subOutput');
+    if (want && primary) {
+        const option = Array.from(primary.options).find(o => o.value === want.primary);
+        if (option) {
+            const before = suppressOutputSave;
+            suppressOutputSave = true;
+            try {
+                option.disabled = false;
+                primary.value = want.primary;
+                primary.dispatchEvent(new Event('change'));
+                const match = sub && OutputRules.matchName(Array.from(sub.options, o => o.value), want.sub);
+                if (match) { sub.value = match; sub.dispatchEvent(new Event('change')); }
+            } finally { suppressOutputSave = before; }
         }
     }
+    renderRestoreOutput();
 }
+function renderRestoreOutput() {
+    const btn = document.getElementById('btnRestoreOutput');
+    if (btn) btn.style.display = currentGlobalOutput()?.custom ? '' : 'none';
+}
+window.restoreDisplayOutput = function() {
+    if (selectedDisplayMode()) { try { localStorage.removeItem(SETTINGS_OUTPUT_KEY); } catch {} }
+    applyGlobalOutput();
+    window.renderOutputOverrideBar?.();
+};
+
 document.getElementById('btnHelp').addEventListener('click', function(e) {
     e.stopPropagation();
     const dd = document.getElementById('helpDropdown');
@@ -225,6 +236,17 @@ function setInstallPath(p) {
 function loadSavedGamePaths() {
     const stored = localStorage.getItem('gamePaths');
     return stored ? JSON.parse(stored) : {};
+}
+
+// The remembered folder for a game, forgetting one that is another game's.
+function savedGamePath(gameId) {
+    const all = loadSavedGamePaths();
+    if (all[gameId] && OutputRules.isAnotherGamesFolder(all[gameId], gameId, window._scannedPaths)) {
+        console.warn(`[paths] ${gameId}: ${all[gameId]} belongs to another game; forgetting it`);
+        delete all[gameId];
+        localStorage.setItem('gamePaths', JSON.stringify(all));
+    }
+    return all[gameId] || '';
 }
 
 function saveGamePathToStorage(gameId, folderPath) {
@@ -444,26 +466,17 @@ function getEffectiveOutputId(primary, sub) {
         return primary;
     }
     if (primary === 'anaglyph' && sub) {
-        const map = {
-            'Red/Cyan':        'anaglyph_red_cyan',
-            'Green/Magenta':   'anaglyph_green_magenta',
-            'Amber/Blue':      'anaglyph_amber_blue',
-            'red_cyan':        'anaglyph_red_cyan',
-            'green_magenta':   'anaglyph_green_magenta',
-            'amber_blue':      'anaglyph_amber_blue',
-        };
-        return map[sub] || primary;
+        const s = sub.toLowerCase().replace(/[^a-z]/g, '');
+        if (s.startsWith('redcyan'))      return 'anaglyph_red_cyan';
+        if (s.startsWith('greenmagenta')) return 'anaglyph_green_magenta';
+        if (s.startsWith('amberblue'))    return 'anaglyph_amber_blue';
+        return primary;
     }
     if (primary === 'interleaved' && sub) {
-        const map = {
-            'Row':             'interleaved_row',
-            'Column':          'interleaved_col',
-            'Checkerboard':    'interleaved_checkerboard',
-            'row':             'interleaved_row',
-            'col':             'interleaved_col',
-            'checkerboard':    'interleaved_checkerboard',
-        };
-        return map[sub] || primary;
+        if (/checker/i.test(sub)) return 'interleaved_checkerboard';
+        if (/col/i.test(sub))     return 'interleaved_col';
+        if (/row/i.test(sub))     return 'interleaved_row';
+        return primary;
     }
     return primary;
 }
@@ -1010,6 +1023,7 @@ function recommendedWiz3DPathKey(fix, game) {
     switch (fix?.type) {
         case 'wiz3d_hd3d':        return 'hd3d';
         case 'wiz3d_opengl':      return 'opengl';
+        case 'wiz3d_vulkan':      return 'vulkan';
         case 'wiz3d_3dvision_dm': return /9/.test(api) && !/1[01]/.test(api) ? '3dv-dx9' : /10/.test(api) && !/11/.test(api) ? '3dv-dx10' : '3dv-dx11';
         default:
             if (/1[01]/.test(api))   return 'injector-dx11';
@@ -1027,6 +1041,7 @@ function wiz3DPathKeyFromFolder(folder) {
     const f = String(folder || '');
     if (/^HD3D/i.test(f)) return 'hd3d';
     if (/OpenGL/i.test(f)) return 'opengl';
+    if (/Vulkan/i.test(f)) return 'vulkan';
     let m = /3D-Vision-Direct\/DX(9|10|11)/i.exec(f);
     if (m) return `3dv-dx${m[1]}`;
     if (/DX10-11/i.test(f)) return 'injector-dx11';
@@ -1050,7 +1065,7 @@ function defaultWiz3DPathKey(fix, game) {
 // Graphics APIs each render path drives, to point at paths the game can use.
 const PATH_APIS = {
     'injector-dx7': ['dx7'], 'injector-dx8': ['dx8'], 'injector-dx9': ['dx9'], 'injector-dx11': ['dx10', 'dx11'],
-    '3dv-dx9': ['dx9'], '3dv-dx10': ['dx10'], '3dv-dx11': ['dx11'], 'opengl': ['opengl'], 'hd3d': [],
+    '3dv-dx9': ['dx9'], '3dv-dx10': ['dx10'], '3dv-dx11': ['dx11'], 'opengl': ['opengl'], 'hd3d': [], 'vulkan': ['vulkan'],
 };
 
 function wiz3dOptionsHtml() {
@@ -1084,14 +1099,38 @@ function wiz3dOptionsHtml() {
 const NATIVE_FORMAT_NAMES = { sbs: 'side-by-side', tab: 'top-and-bottom', interlaced: 'interleaved', checkerboard: 'checkerboard',
     anaglyph: 'anaglyph', frame_packing: 'HDMI frame packing', frame_sequential: 'shutter glasses',
     hd3d: 'AMD HD3D', '3dvision': 'Nvidia 3D Vision', quadbuffer: 'OpenGL quad-buffer', sr: 'glasses-free 3D displays' };
-function isSrDisplaySelected() {
-    return selectedDisplay === 'sr_display' || getEffectiveOutputIdFromSelects?.() === 'sr_weave';
+// Whether Stereo Loom has to run with the selected game, and what to pick in it.
+function currentLoomPlan() {
+    const fix = selectedProfile;
+    if (!fix) return null;
+    const kind = fix.type === 'native_3d' ? 'native' : isWiz3DType(fix.type) ? 'wiz3d' : null;
+    if (!kind) return null;
+    return OutputRules.loomPlan({ kind, formats: fix.native_formats || [], exclusive: fix.native_exclusive || null,
+                                  display: selectedDisplay, outputId: getEffectiveOutputIdFromSelects() || '' });
 }
-// Stereo Loom turns a side-by-side picture into SR weave; worth starting with the game.
-function nativeWantsLoom(fix) {
-    if (!fix || fix.type !== 'native_3d' || fix.native_exclusive) return false;
-    const f = fix.native_formats || [];
-    return isSrDisplaySelected() && (!f.length || f.includes('sbs'));
+function loomWanted() {
+    try { return localStorage.getItem('stereopticon.nativeLoom') !== 'false'; } catch { return true; }
+}
+function loomSteps(plan) {
+    return `in Stereo Loom set Stereo 3D Input to ${plan.input} and Display Output to ${plan.output}, then switch the 3D on there as you switch it on in the game`;
+}
+function renderLoomInfo() {
+    const box = document.getElementById('loomInfo');
+    if (!box) return;
+    const plan = currentLoomPlan();
+    const launch = document.getElementById('btnLaunchGame');
+    if (launch) launch.textContent = plan && loomWanted() ? '▶ Launch + Stereo Loom' : '▶ Launch';
+    box.style.display = plan ? '' : 'none';
+    if (!plan) { box.innerHTML = ''; return; }
+    const on = loomWanted();
+    box.innerHTML = `
+        <label>Stereo Loom</label>
+        <div>${on ? `Starts with this game: ${loomSteps(plan)}.` : 'Not started with games (turn it on below). This game needs it to show 3D on your display.'}</div>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:8px;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text-secondary);font-family:var(--font-body);font-weight:400;">
+            <input type="checkbox" ${on ? 'checked' : ''}
+                onchange="try{localStorage.setItem('stereopticon.nativeLoom', this.checked ? 'true' : 'false')}catch{}; renderLoomInfo();">
+            Start Stereo Loom with games that need it
+        </label>`;
 }
 function nativeOptionsHtml() {
     const fix = selectedProfile;
@@ -1100,25 +1139,12 @@ function nativeOptionsHtml() {
     const formats = (fix.native_formats || []).map(f => NATIVE_FORMAT_NAMES[f]).filter(Boolean);
     const where = fix.native_enable === 'config file' ? 'by editing a config file'
                 : fix.native_enable === 'launch option' ? 'with a launch option' : "in the game's video or display settings";
-    let loomLine = '';
-    try {
-        if (fix.native_exclusive) loomLine = `Only works with ${esc(fix.native_exclusive)}.`;
-        else if (nativeWantsLoom(fix)) loomLine = (localStorage.getItem('stereopticon.nativeLoom') === 'false')
-            ? 'Stereo Loom is not started with this game (turn it on below).'
-            : 'Your display is Simulated Reality: Stereopticon starts Stereo Loom with the game, which turns its side-by-side picture into glasses-free 3D.';
-    } catch {}
     return `
         <div id="nativeGameOptions" class="profile-selector" style="margin-top:10px;font-size:12px;color:var(--text-secondary);line-height:1.65;">
             <label>Own 3D mode</label>
             <div>Nothing to install. Switch 3D on ${where}${formats.length ? `; it can output ${esc(formats.join(', '))}` : ''}.
                 <a href="#" class="about-link" onclick="window.api.openUrl('${esc(fix.url || 'https://www.pcgamingwiki.com/wiki/Glossary:Native_3D')}');return false;">Steps on PCGamingWiki ↗</a></div>
-            ${loomLine ? `<div style="margin-top:4px;">${loomLine}</div>` : ''}
-            ${nativeWantsLoom(fix) || localStorage.getItem('stereopticon.nativeLoom') === 'false' ? `
-            <label style="display:flex;gap:8px;align-items:center;margin-top:8px;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text-secondary);font-family:var(--font-body);font-weight:400;">
-                <input type="checkbox" ${localStorage.getItem('stereopticon.nativeLoom') === 'false' ? '' : 'checked'}
-                    onchange="try{localStorage.setItem('stereopticon.nativeLoom', this.checked ? 'true' : 'false')}catch{}; renderDetailView(); updateBottomBar();">
-                Start Stereo Loom with games that have their own 3D mode
-            </label>` : ''}
+            ${fix.native_exclusive ? `<div style="margin-top:4px;">Only works with ${esc(fix.native_exclusive)}.</div>` : ''}
             <div class="wiz3d-actions" style="margin-top:8px;">
                 <button class="link-btn" onclick="openGameFiles()">Open game folder</button>
             </div>
@@ -1177,6 +1203,7 @@ async function refreshGameInspect() {
     const info = await window.api.inspectGame(gameId, gamePath, exeName, siteExe, selectedGame.steam_app_id || null);
     if (selectedGame?.id !== gameId) return null;
     selectedGame._inspect = info;
+    offerPortFix(info?.port);
     renderGameFilesInfo();
     if (info?.wiz3d?.found && !info.wiz3d.byStereopticon && selectedProfile && !installedFixIds.has(selectedProfile.id)) {
         const btn = document.getElementById('btnInstallFix');
@@ -1197,6 +1224,7 @@ function renderGameFilesInfo() {
     if (info.exePath) {
         const note = info.source === 'guess' ? ' <span style="color:var(--warn);">(a guess; check it)</span>'
                    : info.source === 'chosen' ? ' (chosen by you)'
+                   : info.source === 'port' ? ` (${esc(info.port.title)})`
                    : info.source === 'website' ? ' (from stereopticon.org)'
                    : info.source === 'launcher' ? " (from the game's launcher)" : '';
         lines.push(`wiz3D goes next to <code>${esc(relToGame(info.exePath))}</code>${note} · <a href="#" class="about-link" onclick="chooseGameExe();return false;">Change</a>`);
@@ -1207,6 +1235,9 @@ function renderGameFilesInfo() {
     if (w?.found && !w.byStereopticon) {
         lines.push(`<span style="color:var(--warn);">wiz3D${w.version ? ' ' + esc(w.version) : ''} is already in <code>${esc(relToGame(w.dir) || w.dir)}</code>, not installed by Stereopticon.</span> ` +
                    `Installing replaces it; removing wiz3D in Stereopticon later puts this copy back.`);
+    }
+    if (info.port?.manual) {
+        lines.push(`${esc(info.port.title)} found. wiz3D supports it, but it has to be set up by hand: <a href="#" class="about-link" onclick="window.api.openUrl('${esc(info.port.url)}');return false;">steps ↗</a>`);
     }
     box.innerHTML = lines.join('<br>');
 }
@@ -1841,7 +1872,7 @@ async function handleLaunchClick() {
         || selectedGame.default_path?.split(/[/\\]/).filter(s => /\.\w+$/.test(s)).pop()
         || selectedGame.default_path?.split(/[/\\]/).pop();
     // The exe found or chosen for this game (it may be in a subfolder).
-    const exePath = selectedGame._inspect?.exePath || (gamePath.replace(/[/\\]$/, '') + '\\' + exeName);
+    const exePath = selectedGame._inspect?.port?.launcher || selectedGame._inspect?.exePath || (gamePath.replace(/[/\\]$/, '') + '\\' + exeName);
 
     resetTray();
     setProgress(80, 'Launching game...', null);
@@ -1981,6 +2012,8 @@ async function handleLaunchClick() {
         }
     }
     
+    let loomNote = null, nativeHandled = false;
+
     // Resolver-driven pipeline execution. Single call now replaces the
     // scattered per-tool config writes (ReShade 3DGameBridge toggle, VRServer
     // ReShade install, Geo-11 INI patch) that lived inline here. The
@@ -1993,19 +2026,17 @@ async function handleLaunchClick() {
         // The pipeline runs either way: it is resolved from the fix and the output.
         const displayId = (selectedDisplay && selectedDisplay !== 'none') ? selectedDisplay : null;
 
-        // A game with its own 3D mode needs nothing configured; on a Simulated
-        // Reality display, Stereo Loom turns its side-by-side picture into 3D.
-        let nativeHandled = false;
-        if (selectedProfile?.type === 'native_3d') {
-            nativeHandled = true;
-            let loomOn = true;
-            try { loomOn = localStorage.getItem('stereopticon.nativeLoom') !== 'false'; } catch {}
-            if (nativeWantsLoom(selectedProfile) && loomOn) {
-                setProgress(88, 'Starting Stereo Loom…', null);
-                const loom = await window.api.loomOpen();
-                if (!loom?.success) showResult(false, `Stereo Loom could not start: ${loom?.message || 'unknown error'}. The game starts anyway.`);
-            }
+        // Stereo Loom, where this game and display need it.
+        const loomPlan = loomWanted() ? currentLoomPlan() : null;
+        if (loomPlan) {
+            setProgress(88, 'Opening Stereo Loom at the same time as the game…', null);
+            showNotice(`Opening Stereo Loom along with the game: ${loomSteps(loomPlan)}.`);
+            const loom = await window.api.loomOpen();
+            if (loom?.success) loomNote = loomSteps(loomPlan);
+            else showResult(false, `Stereo Loom could not start: ${loom?.message || 'unknown error'}. The game starts anyway.`);
         }
+        // A game with its own 3D mode needs nothing else configured.
+        nativeHandled = selectedProfile?.type === 'native_3d';
 
         if (selectedProfile && !nativeHandled) {
             setProgress(90, 'Applying pipeline configuration…', null);
@@ -2085,7 +2116,7 @@ async function handleLaunchClick() {
             // UEVRInjector.exe wasn't found — warn user
             showResult(false, result.message + '\n\nDownload UEVRInjector.exe from github.com/praydog/UEVR/releases and place it in resources/uevr/');
         } else {
-            setProgress(100, 'Launched!', null);
+            setProgress(100, loomNote ? 'Launched, with Stereo Loom' : 'Launched!', null);
         }
         // Clear pending UEVR guide now that the user has launched
         if (isUEVR) {
@@ -3342,7 +3373,7 @@ function showGameContextMenu(x, y, game) {
 
     // Resolve a local install path if we have one — prefer scanned path,
     // then any saved Stereopticon path, then the game's default_path.
-    const saved   = loadSavedGamePaths()[game.id];
+    const saved   = savedGamePath(game.id);
     const scanned = window._scannedPaths?.[game.id];
     const localPath = saved || scanned || game.default_path || '';
 
@@ -3454,8 +3485,7 @@ function _continueSelectGame(game) {
 
     // Restore path: user-set > scanned > default. Must run AFTER renderDetailView
     // since the installPath input now lives inside the detail-view innerHTML.
-    const savedPaths  = loadSavedGamePaths();
-    const savedPath   = savedPaths[game.id];
+    const savedPath   = savedGamePath(game.id);
     const scannedPath = window._scannedPaths?.[game.id] || game.install_dir || '';
     const defaultPath = String(game.default_path || '').replace(/[/\\][^/\\]+\.\w+$/i, '');
     setInstallPath(savedPath || scannedPath || defaultPath);
@@ -3626,7 +3656,22 @@ function wiz3dStatusHtml(fix) {
     return `<div class="detail-hero-credits" title="${s.tip}">wiz3D: <span style="color:${s.colour};font-weight:600;">${s.label}</span></div>`;
 }
 
+// Redrawing the page (another fix, the website's data arriving) must not lose
+// what it already showed: the game folder and the notes under the selectors.
 function renderDetailView() {
+    const before = document.getElementById('installPath');
+    const kept = before?.dataset.game === selectedGame?.id ? before.value : '';
+    drawDetailView();
+    const after = document.getElementById('installPath');
+    if (after) {
+        after.dataset.game = selectedGame.id;
+        if (kept) after.value = kept;
+    }
+    renderGameFilesInfo();
+    renderLoomInfo();
+}
+
+function drawDetailView() {
     // Defensive guard: any game that somehow ended up with zero fix profiles
     // (shouldn't happen after the CSV importer maps softwares to fix types,
     // but safe to handle). Show a compact message inside the normal layout
@@ -3746,6 +3791,7 @@ function renderDetailView() {
                 </div>
             </div>
             ${wiz3dOptionsHtml()}${nativeOptionsHtml()}
+            <div id="loomInfo" class="profile-selector" style="display:none;margin-top:10px;font-size:12px;color:var(--text-secondary);line-height:1.65;"></div>
         </div>
         <span id="metaHeadtracking" style="display:none;"></span>
         <div class="info-grid">
@@ -4028,32 +4074,35 @@ function updateConfigBar() {
         if (def.status === 'deprecated' || def.status === 'defunct') opt.innerText += ' [Legacy]';
         primarySelect.appendChild(opt);
     });
-    // Keep the user's saved global output when this fix supports it. Otherwise
-    // show the first output the fix does support, without saving that over
-    // the user's choice.
-    const stored  = loadGlobalOutputSettings();
+    // The display's own output (or the user's choice for it) stays selected
+    // for every game. With no display chosen, a saved output the fix cannot
+    // produce gives way to the first one it can, without saving that.
+    const want    = currentGlobalOutput();
     const options = Array.from(primarySelect.options);
-    const wanted  = options.find(o => !o.disabled && o.value === (stored?.primary || primarySelect.value));
-    const chosen  = wanted || options.find(o => !o.disabled);
+    const own     = selectedDisplayMode() && options.find(o => o.value === want?.primary);
+    if (own) own.disabled = false;
+    const chosen  = own || options.find(o => !o.disabled && o.value === (want?.primary || primarySelect.value))
+                        || options.find(o => !o.disabled);
     if (chosen) {
         suppressOutputSave = true;
         try {
             primarySelect.value = chosen.value;
             primarySelect.dispatchEvent(new Event('change'));
-            if (wanted && stored?.sub && subSelect && [...subSelect.options].some(o => o.value === stored.sub)) {
-                subSelect.value = stored.sub;
-                subSelect.dispatchEvent(new Event('change'));
-            }
+            const match = chosen.value === want?.primary && subSelect &&
+                          OutputRules.matchName(Array.from(subSelect.options, o => o.value), want.sub);
+            if (match) { subSelect.value = match; subSelect.dispatchEvent(new Event('change')); }
         } finally {
             suppressOutputSave = false;
         }
     }
+    renderRestoreOutput();
 
     // Update headtracking UI
     updateHeadtrackingUI();
 }
 
 function updateSubOptions() {
+    setTimeout(renderLoomInfo, 0);
     const mode = primarySelect.value;
     const def  = OUTPUT_DEFINITIONS[mode];
     if (!def) return;
@@ -4114,6 +4163,7 @@ primarySelect.addEventListener('change', () => {
     syncGeo11Output(getEffectiveOutputIdFromSelects());
 });
 subSelect.addEventListener('change', () => {
+    setTimeout(renderLoomInfo, 0);
     // Re-render ONLY the pipeline display when format changes (interleaved type, anaglyph colour)
     // Don't call full updateSubOptions — that would reset the sub dropdown
     if (!selectedProfile || !primarySelect.value) return;
@@ -4964,7 +5014,8 @@ function visibleFixes(game) {
     const shown = isShowOtherTools() ? fixes : fixes.filter(f => isSupportedType(f.type));
     // Any game without a wiz3D entry can still try wiz3D: offer an untested
     // fix whose render path comes from the game's .exe (or the game page).
-    if (game && !fixes.some(f => isWiz3DType(f.type))) shown.push(tryWiz3DFix(game));
+    if (game?._portFix) shown.unshift(game._portFix);
+    else if (game && !fixes.some(f => isWiz3DType(f.type))) shown.push(tryWiz3DFix(game));
     return shown;
 }
 // Graphics APIs wiz3D can inject into. A game that only uses others (DirectX 12,
@@ -5014,6 +5065,35 @@ function tryWiz3DFix(game) {
     }
     return game._tryFix;
 }
+// The fix offered when a game's folder holds a recompilation, PS4 port or
+// emulator that wiz3D's Vulkan injector supports.
+function portFix(game, port) {
+    return {
+        id:          `${game.id}__wiz3d_vulkan`,
+        name:        `wiz3D (Vulkan): ${port.title}`,
+        type:        'wiz3d_vulkan',
+        cost:        'free',
+        authors:     ['wiz3D contributors'],
+        url:         port.url,
+        license:     'LGPL-2.1',
+        recommended: true,
+        rendering_method: 'Dual-View Rendering',
+        wiz3d_bits:  '64',
+        native_outputs: ['sbs', 'sbs_half', 'sr_weave'],
+        pipeline_overrides: {},
+        pros:        `Found ${port.title} in this folder. wiz3D supports it.`,
+        notes:       `${port.note ? port.note + ' ' : ''}Outputs Simulated Reality or half side-by-side. Do not run it as administrator. Until wiz3D 0.4.3 is released, this installs its newest beta build.`,
+    };
+}
+// Called once the folder has been looked at.
+function offerPortFix(port) {
+    const game = selectedGame;
+    if (!port || port.manual || game._portFix || (game.fixes || []).some(f => f.type === 'wiz3d_vulkan')) return;
+    game._portFix = portFix(game, port);
+    switchProfile(game._portFix.id);
+    renderSidebar(gamesData);
+}
+
 function isTryOnlyGame(row) {
     return !!row?.user_game || !(row?.fix_types || []).some(isWiz3DType);
 }
@@ -5443,25 +5523,13 @@ function markFirstRunDone() {
     try { localStorage.setItem(FIRST_RUN_KEY, 'true'); } catch {}
 }
 
-// Apply a DISPLAY_TO_OUTPUT mapping to the global selects. Same wiring the
-// display chip uses — change events propagate to updateSubOptions etc.
-function applyDisplayMappingToGlobalSelects(profileId) {
-    const mapping = DISPLAY_TO_OUTPUT[profileId];
-    const primary = document.getElementById('primaryOutput');
-    if (!mapping || !primary) return false;
-    const opts = Array.from(primary.options);
-    const match = opts.find(o => o.value === mapping.output && !o.disabled);
-    if (!match) return false;
-    primary.value = mapping.output;
-    primary.dispatchEvent(new Event('change'));
-    if (mapping.sub) {
-        setTimeout(() => {
-            const sub = document.getElementById('subOutput');
-            if (!sub) return;
-            const subMatch = Array.from(sub.options).find(o => o.value === mapping.sub || o.text === mapping.sub);
-            if (subMatch) { sub.value = subMatch.value; sub.dispatchEvent(new Event('change')); }
-        }, 0);
-    }
+// First-run choices are displays: pick the matching card in Settings → Monitors.
+const PRESET_DISPLAY_CARD = { sbs: 'sbs_generic', tab: 'tab_generic', anaglyph: 'anaglyph', vr_native: 'vr_headset',
+                              sr_weave: 'sr_display', frame_sequential: 'shutter', zondision: 'zondision' };
+function applyDisplayMappingToGlobalSelects(preset) {
+    const card = document.querySelector(`#displayDropdown .dd-option[data-value="${PRESET_DISPLAY_CARD[preset] || preset}"]`);
+    if (!card) return false;
+    card.click();
     return true;
 }
 
@@ -5531,7 +5599,8 @@ function showFirstRunPicker(detectedIds, detectedHardwareLabel, message) {
         { id: 'sbs',              icon: '▥', title: 'Side-by-side',           sub: 'Any monitor, via a passive 3D viewer or HMD passthrough' },
         { id: 'anaglyph',         icon: '◍', title: 'Anaglyph (red/cyan)',    sub: 'Any monitor + red/cyan glasses' },
         { id: 'vr_native',        icon: '⊡', title: 'VR headset',             sub: 'OpenVR / OpenXR HMD via SteamVR' },
-        { id: 'sr_weave',         icon: '◈', title: 'Simulated Reality display', sub: 'Acer SpatialLabs / Sony Spatial Reality / other glasses-free SR panel (4-way weave)' },
+        { id: 'sr_weave',         icon: '◈', title: 'Simulated Reality display', sub: 'Acer SpatialLabs / Samsung Odyssey 3D / other glasses-free SR panel' },
+        { id: 'zondision',        icon: '◇', title: 'Zondision display',      sub: 'Zimo M1 and other Zondision displays, through Stereo Loom' },
         { id: 'frame_sequential', icon: '▣', title: 'Active shutter 3D',      sub: 'Nvidia 3D Vision / 120 Hz shutter glasses' },
         { id: 'tab',              icon: '▤', title: 'Top-and-bottom',         sub: 'Frame-packed 3D over HDMI 1.4' },
     ];
@@ -5575,7 +5644,8 @@ window.redoFirstRunPicker = function() {
 // for the output dropdowns to have populated their options (otherwise
 // applyDisplayMappingToGlobalSelects has nothing to match against).
 document.addEventListener('DOMContentLoaded', () => {
-    setTimeout(() => { try { runFirstRunCheck(); } catch {} }, 400);
+    // A display already chosen needs no first-run question.
+    setTimeout(() => { try { if (!selectedDisplay || selectedDisplay === 'none') runFirstRunCheck(); } catch {} }, 400);
 });
 
 // ── Global output settings persistence (Phase 2a) ─────────────
@@ -5601,34 +5671,10 @@ function saveGlobalOutputSettings() {
         localStorage.setItem(SETTINGS_OUTPUT_KEY, JSON.stringify({
             primary: primary.value || '',
             sub:     sub?.value     || '',
+            display: selectedDisplay || null,
         }));
     } catch {}
-}
-function applyStoredGlobalOutputSettings() {
-    const stored = loadGlobalOutputSettings();
-    if (!stored) return;
-    const primary = document.getElementById('primaryOutput');
-    const sub     = document.getElementById('subOutput');
-    if (primary && stored.primary) {
-        // Wait for primary dropdown to be populated before restoring.
-        const restore = () => {
-            if (![...primary.options].some(o => o.value === stored.primary)) {
-                setTimeout(restore, 80);
-                return;
-            }
-            primary.value = stored.primary;
-            primary.dispatchEvent(new Event('change'));
-            if (sub && stored.sub) {
-                setTimeout(() => {
-                    if ([...sub.options].some(o => o.value === stored.sub)) {
-                        sub.value = stored.sub;
-                        sub.dispatchEvent(new Event('change'));
-                    }
-                }, 60);
-            }
-        };
-        restore();
-    }
+    renderRestoreOutput();
 }
 document.addEventListener('DOMContentLoaded', () => {
     const primary = document.getElementById('primaryOutput');
@@ -5636,7 +5682,7 @@ document.addEventListener('DOMContentLoaded', () => {
     primary?.addEventListener('change', saveGlobalOutputSettings);
     sub    ?.addEventListener('change', saveGlobalOutputSettings);
     // Restore after the page initial render has populated the dropdown opts.
-    setTimeout(applyStoredGlobalOutputSettings, 200);
+    setTimeout(applyGlobalOutput, 200);
 });
  
 async function renderMonitorsTab() {

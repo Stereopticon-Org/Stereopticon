@@ -1105,7 +1105,11 @@ ipcMain.handle('game:inspect', async (_, { gameId, gamePath, exeName, siteExe, s
     const prefs = gamePrefs.get(gameId);
     const inFolder = p => !!p && !!gamePath && path.resolve(p).toLowerCase().startsWith(path.resolve(gamePath).toLowerCase());
     let exePath = null, source = null;
-    if (prefs.exePath && fs.existsSync(prefs.exePath)) { exePath = prefs.exePath; source = 'chosen'; }
+    // A recompilation, PS4 port or emulator wiz3D supports: wiz3D goes next to
+    // its program, even when a launcher above it was picked.
+    const port = require('../modules/vulkanPorts').detect(gamePath);
+    if (port) { exePath = port.exe; source = 'port'; }
+    if (!exePath && prefs.exePath && fs.existsSync(prefs.exePath)) { exePath = prefs.exePath; source = 'chosen'; }
     // stereopticon.org can say where the exe is, relative to the game folder ("Binaries/Win32/TheBall.exe").
     if (!exePath && siteExe && gamePath) {
         const p = path.join(gamePath, siteExe);
@@ -1130,13 +1134,13 @@ ipcMain.handle('game:inspect', async (_, { gameId, gamePath, exeName, siteExe, s
     const record = (() => {
         const game = loadOneGame(gameId);
         for (const f of game?.fixes || []) { const r = getInstallRecord(f.id); if (r) return r; }
-        return getInstallRecord(`${gameId}__wiz3d_try`);
+        return getInstallRecord(`${gameId}__wiz3d_try`) || getInstallRecord(`${gameId}__wiz3d_vulkan`);
     })();
     const wiz3d = wiz3dDetect.detect([exePath && path.dirname(exePath), gamePath]);
     // Put there by Stereopticon itself, or by hand / another tool?
     if (wiz3d.found) wiz3d.byStereopticon = !!(record && record.installDir &&
         path.resolve(record.installDir).toLowerCase() === path.resolve(wiz3d.dir).toLowerCase());
-    return { exePath, source, wiz3d };
+    return { exePath, source, wiz3d, port };
 });
 ipcMain.handle('game:chooseExeFor', async (event, { gameId, gamePath }) => {
     const win = BrowserWindow.fromWebContents(event.sender);

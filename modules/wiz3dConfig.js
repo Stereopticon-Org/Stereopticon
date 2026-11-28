@@ -286,6 +286,7 @@ function outputModeFor(outputId) {
 // Config file each wiz3D fix type reads.
 const CONFIG_FILE = {
     wiz3d_wrapper:     'wiz3D_Config.xml',
+    wiz3d_vulkan:      'wiz3D_Config.xml',
     wiz3d_opengl:      'wiz3D_Config.xml',
     wiz3d_hd3d:        'HD3D_Config.xml',
     wiz3d_3dvision_dm: '3DVision_Config.xml',

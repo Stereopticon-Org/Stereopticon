@@ -520,6 +520,9 @@
             <div class="dd-option disp-card" data-value="sr_display" data-output="sr_weave" data-label="Simulated Reality Display" data-note="Acer SpatialLabs, Samsung Odyssey 3D, Asus Spatial Vision, Dimenco. wiz3D weaves the image for the panel itself.">
                 <span class="dd-icon">◈</span><div class="dd-label">Simulated Reality<div class="dd-sub">SpatialLabs · Odyssey 3D · Spatial Vision · Dimenco</div></div>
             </div>
+            <div class="dd-option disp-card" data-value="zondision" data-output="sbs_half" data-label="Zondision Display" data-note="Zimo M1 and other Zondision displays. The game outputs side-by-side and Stereo Loom drives the display. Needs Zondision's 3DS software.">
+                <span class="dd-icon">◇</span><div class="dd-label">Zondision<div class="dd-sub">Zimo M1 · through Stereo Loom</div></div>
+            </div>
             <div class="dd-option disp-card other-tool-display" data-value="looking_glass" data-output="lkg_quilt" data-label="Looking Glass" data-note="Looking Glass holographic display. Multi-view quilt rendering.">
                 <span class="dd-icon">◫</span><div class="dd-label">Looking Glass<div class="dd-sub">Holographic · multi-view quilt</div></div>
             </div>
@@ -756,6 +759,8 @@
                         <button id="btnDisplayInline" class="display-chip" onclick="(function(e){e.stopPropagation();toggleDropdown('displayDropdown', document.getElementById('btnDisplayInline'));})(event)">
                             <span id="displayLabelInline">None Selected</span> <span style="opacity:0.5;">▾</span>
                         </button>
+                        <button id="btnRestoreOutput" class="link-btn" style="display:none;margin-top:6px;" onclick="restoreDisplayOutput()"
+                            title="Go back to the output your display takes">↺ Restore display output</button>
                     </div>
                     <div class="config-item"><label>Output Mode</label><select id="primaryOutput" class="csel-target"></select></div>
                     <div class="config-item"><label>Format</label><select id="subOutput" class="csel-target"></select></div>
@@ -806,6 +811,16 @@
                     <div class="shortcut-row"><kbd>Numpad 5</kbd><span>DX11: switch between shader and draw level (hunt mode)</span></div>
                 </div>
                 <a href="#" class="about-link" style="font-size:11px;" onclick="window.api.openUrl('https://github.com/Stereopticon-Org/wiz3D#keyboard-shortcuts');return false;">All shortcuts and the shader-fix guide ↗</a>
+                <div class="settings-heading" style="margin-top:22px;">Stereo Loom</div>
+                <div class="settings-card" style="margin-bottom:8px;">
+                    <div class="shortcut-row"><kbd>Ctrl + Alt + W</kbd><span>Turn weaving (3D) on or off</span></div>
+                    <div class="shortcut-row"><kbd>Ctrl + Alt + C</kbd><span>Make the active window 3D; press again to stop</span></div>
+                    <div class="shortcut-row"><kbd>Ctrl + Alt + F</kbd><span>Switch between full screen and Looking Glass</span></div>
+                    <div class="shortcut-row"><kbd>Ctrl + Alt + R</kbd><span>Recentre head tracking</span></div>
+                    <div class="shortcut-row"><kbd>Ctrl + Alt + [ / ]</kbd><span>Less or more convergence</span></div>
+                    <div class="shortcut-row"><kbd>Ctrl + Alt + − / =</kbd><span>Less or more anti-crosstalk</span></div>
+                </div>
+                <a href="#" class="about-link" style="font-size:11px;" onclick="window.api.openUrl('https://github.com/Stereopticon-Org/StereoLoom#controls');return false;">Stereo Loom's guide ↗</a>
             </div>
 
             <!-- News from stereopticon.org: posts and project releases. -->
@@ -1338,6 +1353,7 @@
 </div>          <!-- /#app-body -->
 
 <script src="uevr-settings.js"></script>
+<script src="output-rules.js"></script>
 <script src="renderer.js"></script>
 
 </body>

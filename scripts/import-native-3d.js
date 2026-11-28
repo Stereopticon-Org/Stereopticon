@@ -69,6 +69,11 @@ function describe(notes) {
     return { formats, enable, exclusive, rendering, headtracking };
 }
 
+// Where testing disagrees with the notes, by PCGamingWiki page title.
+const CORRECTIONS = {
+    'Fez': ['anaglyph'],
+};
+
 // Our output ids for the formats a display can take straight from the game.
 const FORMAT_OUTPUTS = { sbs: ['sbs', 'sbs_half'], tab: ['tab', 'tab_half'], interlaced: ['interlaced'],
                          anaglyph: ['anaglyph'], frame_packing: ['frame_packing'], frame_sequential: ['frame_sequential'],
@@ -147,6 +152,7 @@ function fixFor(game, d, pageTitle) {
     for (const t of titles) {
         const i = info.get(t) || { pageTitle: t, steam: '', notes: '' };
         const d = describe(i.notes);
+        if (CORRECTIONS[t]) d.formats = CORRECTIONS[t];
         let file = (i.steam && bySteam.get(i.steam)) || bySlug.get(slugOf(t));
         let game;
         if (file) game = JSON.parse(fs.readFileSync(path.join(GAMES, file), 'utf8'));

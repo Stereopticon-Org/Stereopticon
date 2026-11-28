@@ -1,0 +1,24 @@
+{
+  "id": "wiz3d_vulkan",
+  "name": "wiz3D Vulkan Stereo Injector",
+  "category": "dx_injector",
+  "status": "active",
+  "cost": "free",
+  "open_source": true,
+  "url": "https://github.com/Stereopticon-Org/wiz3D",
+  "authors": [
+    "effcol",
+    "iZ3D (original)",
+    "bo3b (open-source release)"
+  ],
+  "rendering_method": "Dual-View Rendering",
+  "summary": "A Vulkan layer that renders every frame for both eyes. Covers supported native Vulkan games, emulators, recompilations and PS4 ports.",
+  "compatibility_notes": "Output modes: Simulated Reality weave and half side-by-side. 64-bit only.",
+  "graphics_apis": [
+    "vulkan"
+  ],
+  "supported_outputs": {
+    "sbs": [],
+    "sr_weave": []
+  }
+}

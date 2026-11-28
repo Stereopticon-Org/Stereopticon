@@ -17,6 +17,7 @@ const fs   = require('fs');
 const path = require('path');
 const { BASE } = require('./appSettings');
 const peInfo = require('./peInfo');
+const vulkanPorts = require('./vulkanPorts');
 
 const STORE = path.join(BASE, 'user-games.json');
 
@@ -85,11 +86,14 @@ function addFromExe(exePath, title) {
     // engine's or launcher's generic one.
     const product = peInfo.versionStrings(exePath).ProductName || '';
     const productTitle = /unreal engine|unity|bootstrap|launcher|setup|^game$/i.test(product) ? '' : product;
-    const name = title || steamTitle || productTitle || path.basename(path.dirname(exePath)) || path.basename(exePath, '.exe');
+    // A recompilation, PS4 port or emulator wiz3D supports keeps its own name
+    // and the folder above its bin\ or out\.
+    const port = vulkanPorts.forExe(exePath);
+    const name = title || port?.title || steamTitle || productTitle || path.basename(path.dirname(exePath)) || path.basename(exePath, '.exe');
     let id = `user_${slugOf(name) || 'game'}`;
     for (let i = 2; store.games.some(g => g.id === id); i++) id = `user_${slugOf(name)}-${i}`;
 
-    const entry = { id, title: name, exe_path: exePath, install_dir: path.dirname(exePath), source: 'user', added: new Date().toISOString() };
+    const entry = { id, title: name, exe_path: exePath, install_dir: port?.root || path.dirname(exePath), source: 'user', added: new Date().toISOString() };
     store.games.push(entry);
     writeStore(store);
     return toGameRecord(entry);

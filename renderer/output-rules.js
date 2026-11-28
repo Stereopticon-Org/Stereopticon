@@ -74,13 +74,14 @@
      *   exclusive  the native mode only works with one maker's software
      * Returns null, or { input, output } naming what to choose in Stereo Loom.
      */
-    function loomPlan({ kind, formats = [], exclusive = null, display, outputId }) {
+    function loomPlan({ kind, formats = [], exclusive = null, display, outputId, wiz3dZondision = false }) {
         const want = formatOfOutput(outputId);
         const loomDisplay = LOOM_DISPLAYS[display] || (want === 'sr' ? LOOM_DISPLAYS.sr_display : null);
 
         if (kind === 'wiz3d') {
-            // wiz3D weaves for SR itself; a Zondision display needs Stereo Loom.
-            return display === 'zondision' ? { input: want === 'tab' ? 'Top-and-Bottom' : 'Side-by-Side', output: 'Zondision' } : null;
+            // wiz3D weaves for SR itself. For a Zondision display it needs
+            // Stereo Loom, unless the installed build has Zondision's files.
+            return display === 'zondision' && !wiz3dZondision ? { input: want === 'tab' ? 'Top-and-Bottom' : 'Side-by-Side', output: 'Zondision' } : null;
         }
         if (kind !== 'native' || exclusive || (!want && !loomDisplay)) return null;
         // The game can drive the display by itself.
@@ -110,7 +111,40 @@
         return Object.entries(scanned).some(([id, p]) => id !== gameId && folderKey(p) === s);
     }
 
-    const api = { matchName, globalOutput, loomPlan, formatOfOutput, isAnotherGamesFolder };
+    // ── Which display to use ─────────────────────────────────────
+    const GLASSES_FREE = ['sr_display', 'zondision'];
+    /**
+     * Given the chosen display and the 3D displays plugged in:
+     * { select } to switch to one, { ask: true } to let the user pick, or {}.
+     * A TV or glasses the user chose is never overridden (they cannot be
+     * detected).
+     */
+    function chooseDisplay(current, connected = []) {
+        const found = [...new Set(connected)].filter(k => GLASSES_FREE.includes(k));
+        const none = !current || current === 'none';
+        if (none) return found.length === 1 ? { select: found[0] } : found.length > 1 ? { ask: true } : {};
+        if (!GLASSES_FREE.includes(current) || found.includes(current)) return {};
+        return found.length === 1 ? { select: found[0] } : {};
+    }
+
+    // ── Library filters ──────────────────────────────────────────
+    /**
+     * Whether a game passes the selected filters. Choices within one group
+     * widen the list (DirectX 9 or DirectX 11); different groups narrow it
+     * (own 3D mode, and on this PC). Groups marked `all` narrow even within
+     * themselves.
+     *   selected: [{ group, all, test(game) }]
+     */
+    function passesFilters(game, selected) {
+        const any = new Map();
+        for (const f of selected) {
+            if (f.all) { if (!f.test(game)) return false; }
+            else any.set(f.group, any.get(f.group) || !!f.test(game));
+        }
+        return [...any.values()].every(Boolean);
+    }
+
+    const api = { chooseDisplay, passesFilters, matchName, globalOutput, loomPlan, formatOfOutput, isAnotherGamesFolder };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.OutputRules = api;
 })(typeof window !== 'undefined' ? window : globalThis);

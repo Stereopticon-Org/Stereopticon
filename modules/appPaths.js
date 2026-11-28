@@ -37,4 +37,12 @@ function toolDir(name) {
     return path.join(toolsRoot(), name);
 }
 
-module.exports = { PROJECT_ROOT, isPackaged, toolsRoot, toolDir };
+// True when `child` is a file or folder somewhere below `parent`.
+function isInside(child, parent) {
+    if (!child || !parent) return false;
+    const rel = path.relative(path.resolve(parent), path.resolve(child));
+    return !!rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+}
+const samePath = (a, b) => !!a && !!b && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+
+module.exports = { isInside, samePath, PROJECT_ROOT, isPackaged, toolsRoot, toolDir };

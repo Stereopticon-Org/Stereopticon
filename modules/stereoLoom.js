@@ -10,7 +10,7 @@
 const fs    = require('fs');
 const path  = require('path');
 const https = require('https');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const { toolDir } = require('./appPaths');
 
 const REPO = 'Stereopticon-Org/StereoLoom';
@@ -19,7 +19,7 @@ const currentFile = () => path.join(root(), 'current.json');
 
 function request(url, redirects = 5) {
     return new Promise((resolve, reject) => {
-        https.get(url, { headers: { 'User-Agent': 'Stereopticon', Accept: 'application/vnd.github+json' } }, res => {
+        const req = https.get(url, { headers: { 'User-Agent': 'Stereopticon', Accept: 'application/vnd.github+json' } }, res => {
             if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
                 res.resume();
                 resolve(request(new URL(res.headers.location, url).toString(), redirects - 1));
@@ -28,6 +28,8 @@ function request(url, redirects = 5) {
             if (res.statusCode !== 200) { res.resume(); reject(new Error(`GitHub returned HTTP ${res.statusCode}`)); return; }
             resolve(res);
         }).on('error', reject);
+        // A stalled connection must not hold up a game launch for ever.
+        req.setTimeout(30000, () => req.destroy(new Error('The download timed out.')));
     });
 }
 
@@ -90,10 +92,19 @@ async function startWithRetry(exe, tries = 10) {
     }
 }
 
+// Stereo Loom's Display Output (HKCU\Software\SRLoom, its DisplayOutput enum).
+// It notices a change while running.
+const OUTPUTS = { sr_display: 0, zondision: 1 };
+function setDisplayOutput(display) {
+    if (process.platform !== 'win32' || !(display in OUTPUTS)) return Promise.resolve(false);
+    return new Promise(resolve => execFile('reg', ['add', 'HKCU\\Software\\SRLoom', '/v', 'DisplayOutput', '/t', 'REG_DWORD', '/d', String(OUTPUTS[display]), '/f'],
+        { windowsHide: true, timeout: 5000 }, err => resolve(!err)));
+}
+
 async function open(onProgress) {
     const loom = installed() || await download(onProgress);
     await startWithRetry(loom.exe);
     return loom;
 }
 
-module.exports = { installed, latestRelease, download, open };
+module.exports = { installed, latestRelease, download, open, startWithRetry, setDisplayOutput };

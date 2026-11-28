@@ -46,3 +46,15 @@ test("another game's folder is not believed", () => {
     assert.ok(!rules.isAnotherGamesFolder(scanned.hr, 'hr', scanned));
     assert.ok(!rules.isAnotherGamesFolder(scanned.md, 'unscanned', scanned));
 });
+
+test('filters widen within a group and narrow across groups', () => {
+    const on = (group, test, all = false) => ({ group, all, test });
+    const dx9 = on('Injector', g => g.api === 'dx9'), dx11 = on('Injector', g => g.api === 'dx11');
+    const installed = on('Library', g => g.installed, true), onPc = on('Library', g => g.onPc, true);
+    const game = { api: 'dx11', installed: false, onPc: true };
+    assert.ok(rules.passesFilters(game, []));
+    assert.ok(rules.passesFilters(game, [dx9, dx11]));
+    assert.ok(rules.passesFilters(game, [dx11, onPc]));
+    assert.ok(!rules.passesFilters(game, [dx9, onPc]));
+    assert.ok(!rules.passesFilters(game, [onPc, installed]));
+});

@@ -223,6 +223,29 @@ function pruneOldVersions(keepTag) {
     }
 }
 
+// Downloads in progress, so two requests for one release share it.
+const fetching = new Map();
+
+async function fetchRelease(rel, finalDir, onProgress) {
+    const partial = finalDir + '.partial';
+    const zipPath = path.join(versionsDir(), `${rel.tag}.zip`);
+    fs.mkdirSync(versionsDir(), { recursive: true });
+    fs.rmSync(partial, { recursive: true, force: true });
+    try {
+        await download(rel.assetUrl, zipPath, rel.size, p =>
+            onProgress({ ...p, message: `Downloading wiz3D ${rel.tag}… ${p.percent}%` }));
+        onProgress({ stage: 'extract', percent: 100, message: `Extracting wiz3D ${rel.tag}…` });
+        extractRelease(zipPath, partial);
+        // Actions builds may keep an extra folder level; find the real root.
+        const root = findReleaseRoot(partial) || partial;
+        if (root === partial) fs.renameSync(partial, finalDir);
+        else { fs.renameSync(root, finalDir); fs.rmSync(partial, { recursive: true, force: true }); }
+    } finally {
+        fs.rmSync(zipPath, { force: true });
+        fs.rmSync(partial, { recursive: true, force: true });
+    }
+}
+
 /**
  * Download a release (the newest on the channel when none is given) and,
  * unless makeCurrent is false, switch to it.
@@ -234,23 +257,10 @@ async function installRelease(release = null, onProgress = () => {}, { makeCurre
 
     const finalDir = path.join(versionsDir(), rel.tag);
     if (!fs.existsSync(finalDir)) {
-        const partial = finalDir + '.partial';
-        const zipPath = path.join(versionsDir(), `${rel.tag}.zip`);
-        fs.mkdirSync(versionsDir(), { recursive: true });
-        fs.rmSync(partial, { recursive: true, force: true });
-        try {
-            await download(rel.assetUrl, zipPath, rel.size, p =>
-                onProgress({ ...p, message: `Downloading wiz3D ${rel.tag}… ${p.percent}%` }));
-            onProgress({ stage: 'extract', percent: 100, message: `Extracting wiz3D ${rel.tag}…` });
-            extractRelease(zipPath, partial);
-            // Actions builds may keep an extra folder level; find the real root.
-            const root = findReleaseRoot(partial) || partial;
-            if (root === partial) fs.renameSync(partial, finalDir);
-            else { fs.renameSync(root, finalDir); fs.rmSync(partial, { recursive: true, force: true }); }
-        } finally {
-            fs.rmSync(zipPath, { force: true });
-            fs.rmSync(partial, { recursive: true, force: true });
+        if (!fetching.has(rel.tag)) {
+            fetching.set(rel.tag, fetchRelease(rel, finalDir, onProgress).finally(() => fetching.delete(rel.tag)));
         }
+        await fetching.get(rel.tag);
     }
 
     if (makeCurrent || !readCurrent()) {
@@ -387,7 +397,7 @@ function setCurrent(tag) {
     if (!fs.existsSync(dir)) throw new Error(`${tag} is not on this PC.`);
     const custom = listCustom().find(c => c.tag === tag);
     fs.writeFileSync(currentFile(), JSON.stringify({
-        tag, name: custom?.name || tag, custom: !!custom, installedAt: new Date().toISOString(),
+        tag, name: custom?.name || tag, custom: !!custom, chosenByUser: true, installedAt: new Date().toISOString(),
     }, null, 2));
     return { tag };
 }

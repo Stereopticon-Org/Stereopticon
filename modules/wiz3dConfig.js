@@ -338,7 +338,8 @@ function applyLaunchConfig(ctx) {
         return result;
     }
 
-    const outputMode = outputModeFor(outputId);
+    // OutputMode 13: wiz3D drives a Zondision display itself.
+    const outputMode = userOverrides?.wiz3dOutput === 'zondision' ? 13 : outputModeFor(outputId);
     if (outputId && outputMode === undefined) {
         result.warnings.push(`wiz3D has no output mode for "${outputId}"; leaving the configured mode unchanged`);
     }

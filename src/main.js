@@ -20,7 +20,7 @@ const appUpdater  = require('../modules/appUpdater');
 function applyDetailsToRow(row, d) {
     if (!d) return row;
     const out = { ...row };
-    if (d.title) out.title = d.title;
+    if (d.title) out.title = String(d.title).replace(/[<>]/g, '');
     if (d.steam_app_id) out.steam_app_id = String(d.steam_app_id);
     if (d.api) out.graphics_apis = [d.api === 'dx10-11' ? 'dx11' : d.api];
     if (d.art_poster) out.art_poster = d.art_poster;
@@ -123,7 +123,8 @@ function loadOneGame(id) {
     }
     return game;
 }
-const { installFix, installUEVRProfile, installUE3D, readUEVRConfig, writeUEVRConfig, readVRto3DConfig, writeVRto3DConfig, installVRto3D, isVRto3DInstalled, getVRto3DConfigDir, writeVRto3DGameProfile, getCacheInfo, clearCache } = require('../modules/installer');
+const { installFix, installUEVRProfile, installUE3D, readUEVRConfig, writeUEVRConfig, readVRto3DConfig, writeVRto3DConfig, installVRto3D, isVRto3DInstalled, getVRto3DConfigDir, writeVRto3DGameProfile, getCacheInfo, clearCache, prepareWiz3D } = require('../modules/installer');
+const { isInside, samePath } = require('../modules/appPaths');
 const installManifest = require('../modules/installManifest');
 const { getFullState, applyAndSave, resetToDefaults, snapshotDefaults } = require('../modules/iniEditor');
 const { markInstalled, markUninstalled, isInstalled, getInstallRecord,
@@ -221,21 +222,59 @@ ipcMain.handle('displays:loadOne', (_, { displayId }) => {
 });
 
 // ── Install fix ───────────────────────────────────────────────
-ipcMain.handle('install:fix', async (event, { profile, gameId, gamePath, exeName, defaultWiz3dPath }) => {
-    // Record what the install changes in the game folder so uninstall can undo
-    // exactly that. A failed install is rolled back.
-    const session = (gamePath && fs.existsSync(gamePath)) ? installManifest.begin(profile.id, gamePath) : null;
+// Folders with an install running, so two cannot write over each other.
+const installing = new Set();
+
+// Remove whatever wiz3D Stereopticon already has where the new one is going
+// (another render path, or an older version): stacked installs cannot be undone.
+function removeWiz3DIn(destDir, fixId) {
+    const removed = [];
+    for (const [id, rec] of Object.entries(getAllInstalled())) {
+        const isWiz = rec.wiz3dVersion || /wiz3d/i.test(id);
+        if (!isWiz || !(id === fixId || samePath(rec.installDir || rec.gamePath, destDir))) continue;
+        const undone = installManifest.uninstall(id, 'wiz3d_wrapper');
+        if (undone && !undone.success && !undone.missing) {
+            return { removed, error: `Some files are in use (close the game first):\n${undone.locked.join('\n')}` };
+        }
+        markUninstalled(id);
+        removed.push(id);
+    }
+    return { removed };
+}
+
+ipcMain.handle('install:fix', async (event, { profile, gameId, gamePath, exeName, defaultWiz3dPath, siteExe }) => {
+    const lock = String(gamePath || '').toLowerCase();
+    if (installing.has(lock)) return { success: false, message: 'An install is already running for this game.' };
+    installing.add(lock);
+    const isWiz = /^wiz3d/.test(profile.type);
+    const progress = p => safeSend(event.sender, 'install:progress', p);
+    let session = null, replaced = [];
     try {
         const game = gameId ? loadOneGame(gameId) : null;
         const prefs = gamePrefs.get(gameId);
         logger.info('install', `Installing ${profile.id} (${profile.type}) for ${gameId} into ${gamePath}`,
                     prefs.wiz3dVersion || prefs.wiz3dPath ? JSON.stringify(prefs) : '');
-        const result = await installFix(profile, gamePath, (progress) => {
-            safeSend(event.sender, 'install:progress', progress);
-        }, (prefs.exePath && fs.existsSync(prefs.exePath) ? prefs.exePath : null) || exeName || game?.exe_name || null, {
-            beforeWrite: session?.beforeWrite, game,
-            // The page's choice, else the path stereopticon.org reports working.
-            wiz3d: { version: prefs.wiz3dVersion || null, path: prefs.wiz3dPath || defaultWiz3dPath || null },
+        // The same exe the game page shows. One outside the folder is never used:
+        // files written there could not be backed up or removed.
+        let exe = gamePath && fs.existsSync(gamePath)
+            ? (await resolveGameExe({ gameId, gamePath, exeName: game?.exe_name, siteExe, steamAppId: game?.steam_app_id })).exePath : null;
+        if (!exe) exe = (exeName && (!path.isAbsolute(exeName) || isInside(exeName, gamePath)) ? exeName : null) || game?.exe_name || null;
+        // The page's choice, else the path stereopticon.org reports working.
+        const choice = { version: prefs.wiz3dVersion || null, path: prefs.wiz3dPath || defaultWiz3dPath || null };
+        let plan = null;
+        if (isWiz && gamePath && fs.existsSync(gamePath)) {
+            // Download and decide first; only then take the old install out.
+            plan = await prepareWiz3D(profile, gamePath, exe || '', progress, game, choice);
+            if (plan.error) return { success: false, message: plan.error };
+            const old = removeWiz3DIn(plan.destDir, profile.id);
+            replaced = old.removed;
+            if (old.error) return { success: false, message: old.error, replaced };
+        }
+        // Record what the install changes so uninstall can undo exactly that.
+        // A failed install is rolled back.
+        if (gamePath && fs.existsSync(gamePath)) session = installManifest.begin(profile.id, gamePath, { exact: isWiz });
+        const result = await installFix(profile, gamePath, progress, exe, {
+            beforeWrite: session?.beforeWrite, game, wiz3d: choice, plan,
         });
         logger[result.success ? 'info' : 'warn']('install', result.success ? 'Installed' : 'Install failed', result.message || '');
         if (session) installManifest.finish(session, { rollback: !result.success });
@@ -250,11 +289,13 @@ ipcMain.handle('install:fix', async (event, { profile, gameId, gamePath, exeName
                                             wiz3dPath: result.wiz3dPath || null } : {}),
             });
         }
-        return { success: true, ...result };
+        return { success: true, ...result, replaced };
     } catch (e) {
         if (session) installManifest.finish(session, { rollback: true });
         logger.error('install', `Install of ${profile.id} threw:`, e.stack || e.message);
-        return { success: false, message: e.message };
+        return { success: false, message: e.message, replaced };
+    } finally {
+        installing.delete(lock);
     }
 });
 
@@ -270,6 +311,11 @@ ipcMain.handle('install:uninstall', async (event, { profile, gamePath, options =
         return { success: true, message: `${profile.name} removed from Stereopticon.` };
     }
 
+    if (undone?.missing) {
+        if (!options.forget) return { success: false, needsForget: true, message: undone.message };
+        markUninstalled(profile.id);
+        return { success: true, message: 'Stereopticon has forgotten this install.' };
+    }
     if (undone) {
         if (!undone.success) {
             return {
@@ -569,7 +615,8 @@ ipcMain.handle('launch:sendKeys', async (_, { keys, delayMs = 2000 }) => {
     const ps = `Add-Type -Assembly 'System.Windows.Forms'; [System.Windows.Forms.SendKeys]::SendWait('${keys.replace(/'/g, "''")}')`;
     try {
         const { execSync } = require('child_process');
-        execSync(`powershell -NoProfile -NonInteractive -Command "${ps}"`, { windowsHide: true, timeout: 5000 });
+        // Encoded, so nothing in the key string is read by the command line.
+        execSync(`powershell -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(ps, 'utf16le').toString('base64')}`, { windowsHide: true, timeout: 5000 });
         return { success: true };
     } catch (e) {
         return { success: false, message: e.message };
@@ -822,7 +869,8 @@ ipcMain.handle('dialog:openDirectory', async () => {
 });
 
 // ── External URLs ─────────────────────────────────────────────
-ipcMain.handle('shell:openExternal', (_, url) => shell.openExternal(url));
+// Web pages, mail and Steam only: never files or other programs' schemes.
+ipcMain.handle('shell:openExternal', (_, url) => /^(https?|mailto|steam):/i.test(String(url)) ? shell.openExternal(String(url)) : false);
 // Reveal a local folder in Explorer/Finder. Used by the game-list right-
 // click "Browse local files" action. Falls back to the parent directory if
 // the exact path doesn't exist (e.g. user passed an exe that hasn't been
@@ -1026,7 +1074,8 @@ ipcMain.handle('site:news', async (_, opts) => {
 
 // ── Stereo Loom ─────────────────────────────────────────────────
 ipcMain.handle('loom:status', () => ({ installed: stereoLoom.installed() }));
-ipcMain.handle('loom:open', async (event) => {
+ipcMain.handle('loom:open', async (event, display) => {
+    if (display) await require('../modules/stereoLoom').setDisplayOutput(display);
     try {
         const r = await stereoLoom.open(pct => safeSend(event.sender, 'loom:progress', pct));
         logger.info('loom', `Started Stereo Loom ${r.tag}`);
@@ -1099,17 +1148,20 @@ ipcMain.handle('games:steamLibraries', () => { try { return getSteamLibraries();
 // stereopticon.org gives (its game files' optional "exe" field), the
 // catalogue's exe name found under the game folder, or a best guess.
 const wiz3dDetect = require('../modules/wiz3dDetect');
-ipcMain.handle('game:inspect', async (_, { gameId, gamePath, exeName, siteExe, steamAppId }) => {
+async function resolveGameExe({ gameId, gamePath, exeName, siteExe, steamAppId }) {
     const { findGameExe } = require('../modules/installer');
     const steamLaunch = require('../modules/steamLaunch');
     const prefs = gamePrefs.get(gameId);
-    const inFolder = p => !!p && !!gamePath && path.resolve(p).toLowerCase().startsWith(path.resolve(gamePath).toLowerCase());
+    const inFolder = p => isInside(p, gamePath);
     let exePath = null, source = null;
     // A recompilation, PS4 port or emulator wiz3D supports: wiz3D goes next to
     // its program, even when a launcher above it was picked.
     const port = require('../modules/vulkanPorts').detect(gamePath);
-    if (port) { exePath = port.exe; source = 'port'; }
-    if (!exePath && prefs.exePath && fs.existsSync(prefs.exePath)) { exePath = prefs.exePath; source = 'chosen'; }
+    // A program you chose yourself still wins, unless it is the port's launcher.
+    // One outside this folder (another copy of the game) does not count.
+    const chosen = prefs.exePath && fs.existsSync(prefs.exePath) && inFolder(prefs.exePath) ? prefs.exePath : null;
+    if (port && (!chosen || /^play\b/i.test(path.basename(chosen)))) { exePath = port.exe; source = 'port'; }
+    if (!exePath && chosen) { exePath = chosen; source = 'chosen'; }
     // stereopticon.org can say where the exe is, relative to the game folder ("Binaries/Win32/TheBall.exe").
     if (!exePath && siteExe && gamePath) {
         const p = path.join(gamePath, siteExe);
@@ -1131,6 +1183,11 @@ ipcMain.handle('game:inspect', async (_, { gameId, gamePath, exeName, siteExe, s
     }
     if (!exePath && exeName && gamePath) { exePath = findGameExe(gamePath, exeName); if (exePath) source = 'catalogue'; }
     if (!exePath && gamePath && fs.existsSync(gamePath)) { exePath = userGames.guessExe(gamePath); if (exePath) source = 'guess'; }
+    return { exePath, source, port };
+}
+ipcMain.handle('game:inspect', async (_, args) => {
+    const { gameId, gamePath } = args;
+    const { exePath, source, port } = await resolveGameExe(args);
     const record = (() => {
         const game = loadOneGame(gameId);
         for (const f of game?.fixes || []) { const r = getInstallRecord(f.id); if (r) return r; }
@@ -1140,6 +1197,8 @@ ipcMain.handle('game:inspect', async (_, { gameId, gamePath, exeName, siteExe, s
     // Put there by Stereopticon itself, or by hand / another tool?
     if (wiz3d.found) wiz3d.byStereopticon = !!(record && record.installDir &&
         path.resolve(record.installDir).toLowerCase() === path.resolve(wiz3d.dir).toLowerCase());
+    // wiz3D can drive a Zondision display itself only with these beside it.
+    if (wiz3d.found) wiz3d.zondision = ['ZimoAdapter.dll', '3DS_SDK.dll'].every(f => fs.existsSync(path.join(wiz3d.dir, f)));
     return { exePath, source, wiz3d, port };
 });
 ipcMain.handle('game:chooseExeFor', async (event, { gameId, gamePath }) => {
@@ -1150,11 +1209,16 @@ ipcMain.handle('game:chooseExeFor', async (event, { gameId, gamePath }) => {
         properties: ['openFile'], filters: [{ name: 'Programs', extensions: ['exe'] }],
     });
     if (canceled || !filePaths[0]) return { success: false, canceled: true };
+    if (gamePath && fs.existsSync(gamePath) && !isInside(filePaths[0], gamePath)) {
+        return { success: false, message: `Choose an .exe inside the game folder:\n${gamePath}\n\nFor another copy of the game, change the Game Folder first.` };
+    }
     gamePrefs.set(gameId, { exePath: filePaths[0] });
     if (/^(steam|user|epic|gog|ubisoft|xbox|windows)_/.test(gameId)) { try { userGames.setExe(gameId, filePaths[0]); } catch { /* not stored there */ } }
     logger.info('games', `${gameId}: exe set to ${filePaths[0]}`);
     return { success: true, exePath: filePaths[0] };
 });
+// The 3D displays plugged in, by the names the monitors report.
+ipcMain.handle('display:connected', () => require('../modules/displayDetect').connected());
 ipcMain.handle('fs:exists', (_, p) => !!p && fs.existsSync(p));
 ipcMain.handle('shell:showItem', (_, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); return true; });
 

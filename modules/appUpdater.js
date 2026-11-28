@@ -114,8 +114,10 @@ async function downloadAndInstall(onProgress = () => {}) {
     if (!info.latest.setupUrl) throw new Error(`Release ${info.latest.version} has no installer to download.`);
     const dest = path.join(require('os').tmpdir(), info.latest.setupName);
     await download(info.latest.setupUrl, dest, info.latest.setupSize, onProgress);
-    const { spawn } = require('child_process');
-    spawn(dest, [], { detached: true, stdio: 'ignore' }).unref();
+    const got = require('fs').statSync(dest).size;
+    if (info.latest.setupSize && got !== info.latest.setupSize) throw new Error('The download was incomplete. Try again.');
+    // Quit only once the installer is really running (antivirus can hold it for a moment).
+    await require('./stereoLoom').startWithRetry(dest);
     setTimeout(() => electronApp.quit(), 500);
     return { version: info.latest.version };
 }

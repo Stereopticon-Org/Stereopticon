@@ -17,6 +17,8 @@ const fs   = require('fs');
 const path = require('path');
 const { BASE } = require('./appSettings');
 const peInfo = require('./peInfo');
+// Game names come from other programs' data; they are shown as text, not markup.
+const plain = s => String(s || '').replace(/[<>]/g, '');
 const vulkanPorts = require('./vulkanPorts');
 
 const STORE = path.join(BASE, 'user-games.json');
@@ -60,7 +62,7 @@ function toGameRecord(entry) {
     const { api, arch } = exePath ? graphicsApiOf(exePath) : {};
     return {
         id:             entry.id,
-        title:          entry.title,
+        title:          plain(entry.title),
         developer:      entry.developer || '',
         steam_app_id:   entry.steam_app_id || '',
         exe_name:       exePath ? path.basename(exePath) : '',
@@ -232,7 +234,7 @@ function getOne(id) {
 /** Light rows for the library list. */
 function sidebarRows() {
     return list().map(g => ({
-        id: g.id, title: g.title, steam_app_id: g.steam_app_id || '',
+        id: g.id, title: plain(g.title), steam_app_id: g.steam_app_id || '',
         native_outputs: [], has_headtracking: false, has_native_stereo: false,
         rendering_methods: [], recommended_fix_type: '', fix_count: 0, fix_types: [],
         user_game: true, source: g.source,

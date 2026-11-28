@@ -295,7 +295,7 @@ async function installFix(profile, gamePath, onProgress = () => {}, exeName = nu
     // ── Case E: wiz3D variants — copy staged wiz3D files into game folder ─
     if (typeof profile.type === 'string' && profile.type.startsWith('wiz3d')) {
         return await installWiz3D(profile, gamePath, exeName || '', onProgress, hooks.beforeWrite, hooks.game || null,
-                                  hooks.wiz3d || {});
+                                  hooks.wiz3d || {}, hooks.plan || null);
     }
 
     // ── Case F: no download ───────────────────────────────────
@@ -417,7 +417,12 @@ function resolveWiz3DTarget(profile, game, pe) {
  * tag (default: the current one); path picks a render path from
  * gamePrefs.WIZ3D_PATHS instead of the catalogue's.
  */
-async function installWiz3D(profile, gamePath, exeName, onProgress, beforeWrite, game = null, choice = {}) {
+/**
+ * Everything that can fail before the game folder is touched: download the
+ * release and work out which files go where. Returns { wiz, exePath, target,
+ * srcDir, destDir } or { error }.
+ */
+async function prepareWiz3D(profile, gamePath, exeName, onProgress = () => {}, game = null, choice = {}) {
     onProgress({ stage: 'preflight', status: 'start', percent: 5, message: 'Getting wiz3D…' });
 
     let wiz;
@@ -428,13 +433,13 @@ async function installWiz3D(profile, gamePath, exeName, onProgress, beforeWrite,
             ? await wiz3dManager.ensureVersion(choice.version, progress)
             : await wiz3dManager.ensureInstalled(progress);
     } catch (e) {
-        return { success: false, message: `Could not download wiz3D:\n${e.message}` };
+        return { error: `Could not download wiz3D:\n${e.message}` };
     }
 
     const exePath = findGameExe(gamePath, exeName || game?.exe_name);
     const pe = exePath ? peInfo.readPe(exePath) : null;
     const target = resolveWiz3DTarget(gamePrefs.applyWiz3DPath(profile, choice.path), game, pe);
-    if (target.error) return { success: false, message: target.error };
+    if (target.error) return { error: target.error };
 
     let srcDir = path.join(wiz.dir, ...target.rel);
     // The Vulkan injector is newer than the last full release: unless a version
@@ -448,13 +453,20 @@ async function installWiz3D(profile, gamePath, exeName, onProgress, beforeWrite,
                 srcDir = path.join(wiz.dir, ...target.rel);
             }
         } catch (e) {
-            return { success: false, message: `Could not download a wiz3D build with the Vulkan injector:\n${e.message}` };
+            return { error: `Could not download a wiz3D build with the Vulkan injector:\n${e.message}` };
         }
     }
     if (!fs.existsSync(srcDir)) {
-        return { success: false, message: `wiz3D ${wiz.tag} has no ${target.rel.join('\\')} folder.` };
+        return { error: `wiz3D ${wiz.tag} has no ${target.rel.join('\\')} folder.` };
     }
     const destDir = exePath ? path.dirname(exePath) : gamePath;
+    return { wiz, exePath, target, srcDir, destDir };
+}
+
+async function installWiz3D(profile, gamePath, exeName, onProgress, beforeWrite, game = null, choice = {}, prepared = null) {
+    const plan = prepared || await prepareWiz3D(profile, gamePath, exeName, onProgress, game, choice);
+    if (plan.error) return { success: false, message: plan.error };
+    const { wiz, exePath, target, srcDir, destDir } = plan;
 
     onProgress({ stage: 'install', status: 'copying', percent: 70, message: `Installing wiz3D ${wiz.tag} (${target.rel.join(' / ')})…` });
     const installed = [];
@@ -986,4 +998,4 @@ function writeVRto3DGameProfile(exeName, settings = {}) {
     return profilePath;
 }
 
-module.exports = { installFix, findGameExe, resolveWiz3DTarget, installUEVRProfile, installUE3D, readUEVRConfig, writeUEVRConfig, readVRto3DConfig, writeVRto3DConfig, findSteamVRDriversDir, installVRto3D, isVRto3DInstalled, getVRto3DConfigDir, writeVRto3DGameProfile, getCacheInfo, clearCache };
+module.exports = { installFix, prepareWiz3D, findGameExe, resolveWiz3DTarget, installUEVRProfile, installUE3D, readUEVRConfig, writeUEVRConfig, readVRto3DConfig, writeVRto3DConfig, findSteamVRDriversDir, installVRto3D, isVRto3DInstalled, getVRto3DConfigDir, writeVRto3DGameProfile, getCacheInfo, clearCache };

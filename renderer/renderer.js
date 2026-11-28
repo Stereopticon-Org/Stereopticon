@@ -66,7 +66,8 @@ let gamesData       = [];
 let selectedGame    = null;
 let selectedProfile = null;
 let searchTerm      = '';
-let filterMode      = 'all';
+// Library filters switched on; several can be at once. Empty shows all games.
+let activeFilters   = new Set();
 let sortMode        = 'alpha';
 let selectedDisplay = null;
 
@@ -272,6 +273,7 @@ document.addEventListener('change', (e) => {
     if (selectedGame && e.target.value.trim()) {
         saveGamePathToStorage(selectedGame.id, e.target.value.trim());
     }
+    setInstallPath(e.target.value.trim());
 });
 
 // ─── INSTALL STATE ───────────────────────────────────────────
@@ -1007,7 +1009,7 @@ async function loadWiz3DCredits() {
     const people = await window.api.wiz3dContributors().catch(() => []);
     if (!people?.length) return;
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    _wiz3dCredits = people.map(p => `<a href="#" class="fix-credit-link" onclick="window.api.openUrl('${p.url}');return false;" title="${p.contributions} contributions to wiz3D">${esc(p.login)}</a>`).join(', ') +
+    _wiz3dCredits = people.map(p => `<a href="#" class="fix-credit-link" onclick="window.api.openUrl('${jsUrl(p.url)}');return false;" title="${p.contributions} contributions to wiz3D">${esc(p.login)}</a>`).join(', ') +
         ', iZ3D (original)';
     const el = document.getElementById('wiz3dCredits');
     if (el) el.innerHTML = _wiz3dCredits;
@@ -1106,6 +1108,7 @@ function currentLoomPlan() {
     const kind = fix.type === 'native_3d' ? 'native' : isWiz3DType(fix.type) ? 'wiz3d' : null;
     if (!kind) return null;
     return OutputRules.loomPlan({ kind, formats: fix.native_formats || [], exclusive: fix.native_exclusive || null,
+                                  wiz3dZondision: !!selectedGame?._inspect?.wiz3d?.zondision,
                                   display: selectedDisplay, outputId: getEffectiveOutputIdFromSelects() || '' });
 }
 function loomWanted() {
@@ -1143,7 +1146,7 @@ function nativeOptionsHtml() {
         <div id="nativeGameOptions" class="profile-selector" style="margin-top:10px;font-size:12px;color:var(--text-secondary);line-height:1.65;">
             <label>Own 3D mode</label>
             <div>Nothing to install. Switch 3D on ${where}${formats.length ? `; it can output ${esc(formats.join(', '))}` : ''}.
-                <a href="#" class="about-link" onclick="window.api.openUrl('${esc(fix.url || 'https://www.pcgamingwiki.com/wiki/Glossary:Native_3D')}');return false;">Steps on PCGamingWiki ↗</a></div>
+                <a href="#" class="about-link" onclick="window.api.openUrl('${jsUrl(fix.url || 'https://www.pcgamingwiki.com/wiki/Glossary:Native_3D')}');return false;">Steps on PCGamingWiki ↗</a></div>
             ${fix.native_exclusive ? `<div style="margin-top:4px;">Only works with ${esc(fix.native_exclusive)}.</div>` : ''}
             <div class="wiz3d-actions" style="margin-top:8px;">
                 <button class="link-btn" onclick="openGameFiles()">Open game folder</button>
@@ -1201,10 +1204,11 @@ async function refreshGameInspect() {
     const exeName = selectedGame.exe_name || selectedProfile?.exe_name || null;
     const siteExe = siteEntryFor(selectedGame)?.exe || null;
     const info = await window.api.inspectGame(gameId, gamePath, exeName, siteExe, selectedGame.steam_app_id || null);
-    if (selectedGame?.id !== gameId) return null;
+    if (selectedGame?.id !== gameId || getInstallPath() !== gamePath) return null;
     selectedGame._inspect = info;
     offerPortFix(info?.port);
     renderGameFilesInfo();
+    renderLoomInfo();
     if (info?.wiz3d?.found && !info.wiz3d.byStereopticon && selectedProfile && !installedFixIds.has(selectedProfile.id)) {
         const btn = document.getElementById('btnInstallFix');
         if (btn && isWiz3DType(selectedProfile.type)) btn.textContent = `⟳ Replace wiz3D${info.wiz3d.version ? ' ' + info.wiz3d.version : ''}`;
@@ -1237,13 +1241,14 @@ function renderGameFilesInfo() {
                    `Installing replaces it; removing wiz3D in Stereopticon later puts this copy back.`);
     }
     if (info.port?.manual) {
-        lines.push(`${esc(info.port.title)} found. wiz3D supports it, but it has to be set up by hand: <a href="#" class="about-link" onclick="window.api.openUrl('${esc(info.port.url)}');return false;">steps ↗</a>`);
+        lines.push(`${esc(info.port.title)} found. wiz3D supports it, but it has to be set up by hand: <a href="#" class="about-link" onclick="window.api.openUrl('${jsUrl(info.port.url)}');return false;">steps ↗</a>`);
     }
     box.innerHTML = lines.join('<br>');
 }
 window.chooseGameExe = async function() {
     const r = await window.api.chooseExeFor(selectedGame.id, getInstallPath());
     if (r?.success) await refreshGameInspect();
+    else if (r?.message) showResult(false, r.message);
     return r;
 };
 window.openGameFiles = function() {
@@ -1459,10 +1464,8 @@ async function reinstallWiz3DHere() {
     if (!gamePath) { showResult(false, 'Set the Game Folder path first — click Browse…'); return; }
     const btn = document.getElementById('btnInstallFix');
     if (btn) { btn.disabled = true; btn.onclick = () => handleInstallClick(); }
-    // Remove the old files (restoring anything they replaced), then install afresh.
-    const removed = await window.api.uninstallFix(selectedProfile, gamePath);
-    if (!removed.success) { showResult(false, removed.message); if (btn) btn.disabled = false; return; }
-    installedFixIds.delete(selectedProfile.id);
+    // Installing takes the old files out itself, once the new ones are ready,
+    // so a failed download leaves the working install in place.
     await handleInstallClick();
 }
 
@@ -1775,14 +1778,18 @@ async function handleInstallClick() {
     }
     const gamePath = getInstallPath();
     if (!gamePath) { showResult(false, 'Set the Game Folder path first — click Browse…'); return; }
+    // Downloads take a while and you may move to another game meanwhile.
+    const game = selectedGame, profile = selectedProfile;
+    const stillHere = () => selectedGame === game && selectedProfile === profile;
     if (isWiz3DType(selectedProfile?.type)) {
         if (selectedProfile.unsupported_api &&
             !confirm(`This game uses ${selectedProfile.unsupported_api}, which wiz3D does not support yet, so it will most likely not show 3D. Install wiz3D anyway?`)) return;
         const info = selectedGame._inspect || await refreshGameInspect();
+        if (!stillHere()) return;
         if (info && !info.exePath) {
             if (!confirm("Stereopticon could not find this game's .exe. wiz3D has to go next to it. Choose the .exe now?")) return;
             const pick = await chooseGameExe();
-            if (!pick?.success) return;
+            if (!pick?.success || !stillHere()) return;
         }
         const w = selectedGame._inspect?.wiz3d;
         if (w?.found && !w.byStereopticon && !installedFixIds.has(selectedProfile.id)) {
@@ -1798,13 +1805,18 @@ async function handleInstallClick() {
     setProgress(0, 'Installing fix…', null);
     try {
         const known = isWiz3DType(selectedProfile.type) ? siteKnownWiz3DPath(selectedGame) : null;
-        const result = await window.api.installFix(selectedProfile, selectedGame.id, gamePath, selectedGame._inspect?.exePath || selectedGame.exe_name,
-            known && known !== recommendedWiz3DPathKey(selectedProfile, selectedGame) ? known : null);
+        const result = await window.api.installFix(profile, game.id, gamePath, game._inspect?.exePath || game.exe_name,
+            known && known !== recommendedWiz3DPathKey(profile, game) ? known : null, siteEntryFor(game)?.exe || null);
+        for (const id of result.replaced || []) installedFixIds.delete(id);
+        if (result.success) { installedFixIds.add(profile.id); installedGameIds.add(game.id); }
+        if (!stillHere()) {
+            renderSidebar(gamesData);
+            showNotice(result.success ? `${game.title}: installed.` : `${game.title}: install failed. ${result.message || ''}`);
+            return;
+        }
         setProgress(100, result.success ? 'Installation complete' : 'Install failed', null);
         showResult(result.success, result.message || (result.success ? 'Fix installed.' : 'Install failed.'));
         if (result.success) {
-            installedFixIds.add(selectedProfile.id);
-            installedGameIds.add(selectedGame.id);
             updateBottomBar();
             refreshGameInspect().catch(() => {});
             renderSidebar(gamesData);
@@ -1853,7 +1865,14 @@ async function handleInstallClick() {
     finally { removeListener(); }
 }
 
+let launching = false;
 async function handleLaunchClick() {
+    if (launching) return;
+    launching = true;
+    try { await launchSelectedGame(); }
+    finally { launching = false; }
+}
+async function launchSelectedGame() {
     const gamePath = getInstallPath();
     if (!gamePath) { showResult(false, 'Set the Game Folder path first — click Browse...'); return; }
 
@@ -1861,10 +1880,13 @@ async function handleLaunchClick() {
     if (selectedProfile && isWiz3DType(selectedProfile.type) && !installedFixIds.has(selectedProfile.id)) {
         const launchBtn = document.getElementById('btnLaunchGame');
         if (launchBtn) launchBtn.disabled = true;
+        const wanted = selectedProfile, forGame = selectedGame;
         try { await handleInstallClick(); }
         finally { if (launchBtn) launchBtn.disabled = false; }
+        if (selectedGame !== forGame || selectedProfile !== wanted) return;
         if (!installedFixIds.has(selectedProfile.id)) return;   // the install said why it failed
     }
+    const game = selectedGame, profile = selectedProfile;
  
     // exe_name is the authoritative field; fall back to the segment of default_path
     // that looks like a filename (has an extension), then last segment.
@@ -2027,11 +2049,12 @@ async function handleLaunchClick() {
         const displayId = (selectedDisplay && selectedDisplay !== 'none') ? selectedDisplay : null;
 
         // Stereo Loom, where this game and display need it.
+        if (selectedDisplay === 'zondision' && isWiz3DType(selectedProfile?.type)) await refreshGameInspect();
         const loomPlan = loomWanted() ? currentLoomPlan() : null;
         if (loomPlan) {
             setProgress(88, 'Opening Stereo Loom at the same time as the game…', null);
             showNotice(`Opening Stereo Loom along with the game: ${loomSteps(loomPlan)}.`);
-            const loom = await window.api.loomOpen();
+            const loom = await window.api.loomOpen(selectedDisplay);
             if (loom?.success) loomNote = loomSteps(loomPlan);
             else showResult(false, `Stereo Loom could not start: ${loom?.message || 'unknown error'}. The game starts anyway.`);
         }
@@ -2058,6 +2081,7 @@ async function handleLaunchClick() {
                 userOverrides: {
                     geo11: (geoState ? geoPending : {}),
                     wiz3d: wiz3dPending,
+                    wiz3dOutput: selectedDisplay === 'zondision' && selectedGame?._inspect?.wiz3d?.zondision ? 'zondision' : null,
                     opentrack: {
                         axes: htState.axes,
                     },
@@ -2081,6 +2105,10 @@ async function handleLaunchClick() {
         try { await applyGeo11SettingsBeforeLaunch(); } catch { /* swallow */ }
     }
     
+    if (selectedGame !== game || selectedProfile !== profile) {
+        showNotice(`${game?.title || 'The game'} was not launched, because you moved to another page.`);
+        return;
+    }
     const result = isUEVR
         ? await window.api.launchWithUEVR(exePath)
         : await window.api.launchGame(exePath, selectedGame?.id);
@@ -2188,12 +2216,22 @@ async function handleUninstallClick() {
         return;
     }
 
+    const game = selectedGame, profile = selectedProfile;
+    const stillHere = () => selectedGame === game && selectedProfile === profile;
     if (!confirm(`Uninstall ${selectedProfile.name} from:\n${gamePath}\n\nThis removes the files Stereopticon installed for this fix and restores any files it replaced.`)) return;
     const btn = document.getElementById('btnUninstallMain');
     btn.disabled = true;
     resetTray();
     setProgress(10, 'Removing fix files…', null);
-    let result = await window.api.uninstallFix(selectedProfile, gamePath);
+    let result = await window.api.uninstallFix(profile, gamePath);
+    if (result.needsForget) {
+        if (!confirm(`${result.message}\n\nIf the game was moved or removed, Stereopticon can forget this install. Cancel if a drive is only disconnected.`)) {
+            setProgress(0, 'Uninstall cancelled', null);
+            btn.disabled = false;
+            return;
+        }
+        result = await window.api.uninstallFix(profile, gamePath, { forget: true });
+    }
     // Installed before Stereopticon tracked files: nothing is deleted until the user has seen the list.
     if (result.needsConfirm) {
         const ok = confirm(`This fix was installed before Stereopticon recorded which files it added, so it cannot tell them apart from other mods' files.\n\nThese look like they belong to it:\n\n${result.files.join('\n')}\n\nDelete them? Choose Cancel to leave the game folder untouched.`);
@@ -2202,14 +2240,15 @@ async function handleUninstallClick() {
             btn.disabled = false;
             return;
         }
-        result = await window.api.uninstallFix(selectedProfile, gamePath, { legacyConfirmed: true });
+        result = await window.api.uninstallFix(profile, gamePath, { legacyConfirmed: true });
     }
     if (result.success) {
+        installedFixIds.delete(profile.id);
+        const anyLeft = [...installedFixIds].some(id => id.startsWith(`${game.id}__`) || (game.fixes || []).some(f => f.id === id));
+        if (!anyLeft) installedGameIds.delete(game.id);
+        if (!stillHere()) { renderSidebar(gamesData); showNotice(`${game.title}: removed.`); return; }
         setProgress(100, 'Uninstall complete', null);
         showResult(true, result.message);
-        installedFixIds.delete(selectedProfile.id);
-        const anyLeft = selectedGame.fixes.some(f => installedFixIds.has(f.id));
-        if (!anyLeft) installedGameIds.delete(selectedGame.id);
         updateBottomBar();
         renderSidebar(gamesData);
         loadReshadeStatus();
@@ -2517,7 +2556,7 @@ function openUevrSettingsModal() {
                 <p style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">${notes}</p>
                 ${profileUrl ? `
                 <button class="link-btn" style="border-color:var(--warn);color:var(--warn);"
-                    onclick="window.api.openUrl('${profileUrl}')">Download UEVR Profile ⇩</button>
+                    onclick="window.api.openUrl('${jsUrl(profileUrl)}')">Download UEVR Profile ⇩</button>
                 <p style="font-size:10px;color:var(--text-dim);margin-top:8px;">
                     Place in <code style="color:var(--teal);">%APPDATA%\\UnrealVRMod\\[GameName]\\</code></p>`
                 : `<p style="font-size:11px;color:var(--text-dim);">No separate profile needed — inject directly.</p>`}
@@ -2582,7 +2621,6 @@ async function init() {
         } catch { /* first run: the scan below fills it in */ }
 
         renderSidebar(gamesData);
-        autoSelectDisplayFromDetection();
         setTimeout(() => {
             loadSiteGames().catch(e => console.warn('[site]', e));
             autoDownloadWiz3D().catch(e => console.warn('[wiz3D auto]', e));
@@ -2615,8 +2653,8 @@ function filterAndSortGames(games) {
     const shownIds = new Set(FILTER_GROUPS.flatMap(g => visibleFilterItems(g).map(i => i.id)));
     const excludePredicates = [...excluded].filter(id => shownIds.has(id)).map(buildFilterPredicate).filter(Boolean);
 
-    // Predicate for the currently active (positive) filter, if any.
-    const activePred = (filterMode === 'all' || !shownIds.has(filterMode)) ? null : buildFilterPredicate(filterMode);
+    // The filters switched on (only ones the pane is showing).
+    const selected = selectedFilters();
 
     const showOtherTools  = isShowOtherTools();
 
@@ -2625,17 +2663,15 @@ function filterAndSortGames(games) {
         if (hidden.has(game.id)) return false;
         // wiz3D-only mode: the games wiz3D has an entry for, plus every game
         // found on this PC (catalogue or not), which can try wiz3D untested.
-        const onThisPc = !!(game.user_game || window._scannedPaths?.[game.id]);
+        const onThisPc = !!(game.user_game || window._scannedPaths?.[game.id] || installedGameIds.has(game.id));
         if (!showOtherTools && !(game.fix_types || []).some(isSupportedType) && !onThisPc) return false;
         const tryable = !showOtherTools && onThisPc;
         if (!showVrOnly && game.is_vr_only && !tryable) return false;
         if (!showDeprecated && game.is_deprecated_only && !tryable) return false;
         if (!game.title.toLowerCase().includes(searchTerm.toLowerCase())) return false;
-        if (filterMode === 'installed' && !installedGameIds.has(game.id)) return false;
         // Excluded filters: game is hidden if ANY excluded predicate matches.
         for (const p of excludePredicates) { if (p(game)) return false; }
-        // Positive filter (if any non-'all' / non-'installed' chip is active).
-        if (activePred && filterMode !== 'installed' && !activePred(game)) return false;
+        if (!OutputRules.passesFilters(game, selected)) return false;
         return true;
     });
     if (sortMode === 'alpha') filtered.sort((a, b) => a.title.localeCompare(b.title));
@@ -2779,29 +2815,11 @@ function compatClassFor(game) {
     return 'compat-untested';
 }
 
-// Maps filterMode/sortMode → label shown alongside "Library" when active.
+// The switched-on filters (or sort order), shown alongside "Library".
 function activeFilterLabel() {
-    if (sortMode === 'recent' && filterMode === 'all') return 'Recent';
-    const labels = {
-        installed:                  'Installed',
-        sr_weave:                   'Simulated Reality',
-        vr_native:                  'Virtual Reality',
-        sbs:                        'Full Side-by-Side',
-        sbs_half:                   'Half Side-by-Side',
-        tab:                        'Full Top-and-Bottom',
-        tab_half:                   'Half Top-and-Bottom',
-        frame_sequential:           'Active shutter',
-        interlaced:                 'Interlaced',
-        anaglyph:                   'Anaglyph',
-        native_stereo:              'Native stereo',
-        headtracking:               'Head tracking',
-        render_dual_view:           'Dual-View',
-        render_depth_reproj:        'Depth Reproject',
-        render_multi_view:          'Multi-View',
-        render_sequential:          'Sequential',
-        render_ai_reproj:           'AI Reproject',
-    };
-    return (filterMode !== 'all' && labels[filterMode]) ? labels[filterMode] : '';
+    const names = selectedFilters().map(f => f.label);
+    if (!names.length) return sortMode === 'recent' ? 'Recent' : '';
+    return names.length > 2 ? `${names.length} filters` : names.join(' + ');
 }
 
 // ── Sidebar — virtualized (windowed) rendering ────────────────
@@ -2915,7 +2933,7 @@ function renderSidebar(games) {
     _renderSidebarWindow();
     _renderAzStrip(filtered);
 
-    if (!selectedGame && filtered.length > 0 && !searchTerm && filterMode === 'all') selectGame(filtered[0]);
+    if (!selectedGame && filtered.length > 0 && !searchTerm && !activeFilters.size) selectGame(filtered[0]);
 }
 
 // A-Z jump strip — renders the alphabet down the right edge of the
@@ -2993,17 +3011,15 @@ if (searchBox) {
     updateSearchAffix();
 }
 const filterSelect = safeGetEl('filterSelect');
-if (filterSelect) filterSelect.addEventListener('change', e => { filterMode = e.target.value; renderSidebar(gamesData); });
+if (filterSelect) filterSelect.addEventListener('change', e => { activeFilters = new Set(e.target.value === 'all' ? [] : [e.target.value]); renderFilterPane(); renderSidebar(gamesData); });
 const sortSelect = safeGetEl('sortSelect');
 if (sortSelect) sortSelect.addEventListener('change', e => { sortMode = e.target.value; renderSidebar(gamesData); });
 
 // ─── Filter pane (Phase 2) ───────────────────────────────────
-// Currently a thin shim over the existing filterMode/sortMode globals — the
-// filter-pane buttons just set the hidden #filterSelect and #sortSelect values,
-// then trigger renderSidebar. Lets us add real multi-faceted filtering later
-// (e.g. cross-cut by output + feature) without reshaping the data model now.
+// Several can be on at once: see OutputRules.passesFilters for how they
+// combine. `all: true` groups are conditions that must each hold.
 const FILTER_GROUPS = [
-    { title: 'Library', items: [
+    { title: 'Library', all: true, items: [
         { id: 'all',         label: 'All games',         icon: '▦' },
         { id: 'on_pc',       label: 'On this PC',        icon: '◉' },
         { id: 'installed',   label: 'wiz3D installed',   icon: '●' },
@@ -3018,6 +3034,7 @@ const FILTER_GROUPS = [
         { id: 'mod_ogl_qbs',  label: 'OpenGL Quad-Buffer',      icon: '▣' },
     ]},
     { title: 'Stereo Injector', items: [
+        { id: 'injector_all', label: 'All injector games', icon: '▪' },
         { id: 'api_dx7',    label: 'DirectX 7',           icon: '▫' },
         { id: 'api_dx8',    label: 'DirectX 8',           icon: '▫' },
         { id: 'api_dx9',    label: 'DirectX 9',           icon: '▪' },
@@ -3128,9 +3145,8 @@ window.toggleFilterExclude = function(id) {
     if (ex.has(id)) ex.delete(id);
     else            ex.add(id);
     saveExcludedFilters(ex);
-    // Can't be both active AND excluded; if you just excluded the active
-    // filter, fall back to 'all'.
-    if (ex.has(id) && filterMode === id) { filterMode = 'all'; }
+    // A filter cannot be both on and excluding.
+    if (ex.has(id)) activeFilters.delete(id);
     renderFilterPane();
     renderSidebar(gamesData);
 };
@@ -3154,9 +3170,7 @@ window.toggleFilterGroup = function(title) {
     renderFilterPane();
 };
 
-// Build a predicate fn for a given filter ID. Returns null if the ID
-// doesn't correspond to a filter that excludes/includes by attribute
-// (e.g., 'all' or 'installed' which are handled inline).
+// The test behind one filter row.
 // In wiz3D-only mode the filter pane drops the groups that only matter for
 // other tools, and the Mods group keeps just the wiz3D render paths.
 function visibleFilterItems(group) {
@@ -3166,11 +3180,20 @@ function visibleFilterItems(group) {
 }
 
 const NATIVE_WIZ3D_TYPES = ['wiz3d_hd3d', 'wiz3d_3dvision_dm', 'wiz3d_opengl'];
+// The switched-on filters, with what each tests.
+function selectedFilters() {
+    return FILTER_GROUPS.flatMap(group => visibleFilterItems(group)
+        .filter(item => activeFilters.has(item.id))
+        .map(item => ({ group: group.title, all: !!group.all, label: item.label, test: buildFilterPredicate(item.id) })));
+}
 function buildFilterPredicate(id) {
     if (id.startsWith('wiz3d_')) {
         const status = id.slice('wiz3d_'.length);
         return g => (g.site_status || g.wiz3d_status) === status;
     }
+    if (id === 'installed') return g => installedGameIds.has(g.id);
+    if (id === 'injector_all') return g => (g.fix_types || []).some(t => t === 'wiz3d_wrapper' || t === 'wiz3d_vulkan')
+        || installedFixIds.has(`${g.id}__wiz3d_try`) || installedFixIds.has(`${g.id}__wiz3d_vulkan`);
     if (id === 'native_all') return g => (g.fix_types || []).some(t => NATIVE_WIZ3D_TYPES.includes(t) || t === 'native_3d');
     if (id === 'on_pc') return g => !!(g.user_game || window._scannedPaths?.[g.id]);
     if (id.startsWith('api_')) {
@@ -3207,14 +3230,14 @@ function renderFilterPane() {
         </div>`;
         if (!isCollapsed) {
             for (const item of items) {
-                const isActive    = item.sort
-                    ? (sortMode === item.sort && filterMode === 'all')
-                    : (filterMode === item.id);
+                const isActive    = item.sort ? sortMode === item.sort
+                    : item.id === 'all' ? !activeFilters.size
+                    : activeFilters.has(item.id);
                 const isExcluded  = excluded.has(item.id);
                 const hideBtn     = ALWAYS_VISIBLE_FILTERS.has(item.id)
                     ? ''
                     : `<button class="filter-hide-btn${isExcluded ? ' active' : ''}" data-hide-filter="${item.id}" title="${isExcluded ? 'Showing — click to hide games matching this' : 'Hide games matching this filter'}" aria-label="${isExcluded ? 'Un' : ''}Hide games matching ${item.label}">${isExcluded ? '✕' : '−'}</button>`;
-                html += `<button class="filter-row${isActive ? ' active' : ''}${isExcluded ? ' excluded' : ''}" data-filter="${item.id}" data-sort="${item.sort || ''}">
+                html += `<button class="filter-row${isActive ? ' active' : ''}${isExcluded ? ' excluded' : ''}" data-filter="${item.id}" data-sort="${item.sort || ''}" aria-pressed="${isActive}">
                     <span class="filter-row-icon">${item.icon}</span>
                     <span class="filter-row-label">${item.label}</span>
                     ${hideBtn}
@@ -3242,6 +3265,7 @@ function renderFilterPane() {
                 return;
             }
             // Filter chip activation.
+            if (e.target.closest('#clearFilters')) return;
             const row = e.target.closest('.filter-row');
             if (!row || !row.dataset.filter) return;
             window.setLibraryFilter(row.dataset.filter, row.dataset.sort || '');
@@ -3249,24 +3273,29 @@ function renderFilterPane() {
     }
     const sub = document.getElementById('filterPaneSub');
     if (sub) {
-        const count = (filterMode !== 'all' ? 1 : 0) + (sortMode !== 'alpha' ? 1 : 0);
-        sub.textContent = count ? `${count} active` : 'Refine your library';
+        const count = selectedFilters().length + (sortMode !== 'alpha' ? 1 : 0);
+        sub.innerHTML = count
+            ? `${count} active · <a href="#" id="clearFilters" class="about-link" onclick="setLibraryFilter('all');return false;">Clear</a>`
+            : 'Pick one or several';
     }
 }
 
 window.setLibraryFilter = function(filterId, sortId) {
     if (sortId) {
-        // Sort-based filter (e.g. 'recent'): leave filterMode='all', set sortMode.
-        sortMode = sortId;
-        filterMode = 'all';
+        // A sort order (Recently played): independent of the filters.
+        sortMode = sortMode === sortId ? 'alpha' : sortId;
+    } else if (filterId === 'all') {
+        activeFilters.clear();
+        sortMode = 'alpha';
+    } else if (activeFilters.has(filterId)) {
+        activeFilters.delete(filterId);
     } else {
-        // Toggle: clicking the active filter resets to 'all'.
-        filterMode = (filterMode === filterId) ? 'all' : filterId;
-        if (filterMode === 'all') sortMode = 'alpha';
+        activeFilters.add(filterId);
+        // Choosing a filter stops it hiding the same games.
+        const ex = loadExcludedFilters();
+        if (ex.delete(filterId)) saveExcludedFilters(ex);
     }
-    // Mirror state into the hidden selects so any old code paths stay in sync.
-    if (filterSelect) filterSelect.value = filterMode;
-    if (sortSelect)   sortSelect.value   = sortMode;
+    if (sortSelect) sortSelect.value = sortMode;
     renderFilterPane();
     renderSidebar(gamesData);
 };
@@ -3304,7 +3333,7 @@ async function autoScanGamePath(game) {
     // Check pre-scanned cache first (fastest)
     const cached = window._scannedPaths?.[game.id];
     if (cached) {
-        pathInput.value = cached;
+        setInstallPath(cached);
         pathInput.style.borderColor = 'var(--teal-border)';
         setTimeout(() => { pathInput.style.borderColor = ''; }, 2000);
         loadReshadeStatus();
@@ -3340,8 +3369,9 @@ async function autoScanGamePath(game) {
     const exeName = game.exe_name || game.fixes?.[0]?.exe_name || null;
     try {
         const result = await window.api.gameScan(game.title, exeName, game.steam_app_id || null);
+        if (selectedGame?.id !== game.id) return;
         if (result?.found && result.path) {
-            pathInput.value = result.path;
+            setInstallPath(result.path);
             pathInput.style.borderColor = 'var(--teal-border)';
             setTimeout(() => { pathInput.style.borderColor = ''; }, 2000);
             loadReshadeStatus();
@@ -3597,7 +3627,7 @@ function getHeadtrackingMethodLabel(method) {
 
 function buildCostBadge(p) {
     if (p.cost !== 'paid') return '';
-    const click = p.cost_url ? `onclick="window.api.openUrl('${p.cost_url}')"` : '';
+    const click = p.cost_url ? `onclick="window.api.openUrl('${jsUrl(p.cost_url)}')"` : '';
     return `<span class="badge badge-paid" ${click} style="${p.cost_url?'cursor:pointer;':''}">PAID${p.cost_url?' ↗':''}</span>`;
 }
 function buildStatusBadge(p) {
@@ -3645,7 +3675,7 @@ function wiz3dStatusHtml(fix) {
     // The website's status is the latest tested result, so it comes first.
     const site = siteEntryFor(selectedGame);
     if (site) {
-        const t = WIZ3D_STATUS_TEXT[site.status] || { label: site.status, colour: 'var(--text-dim)', tip: '' };
+        const t = WIZ3D_STATUS_TEXT[site.status] || { label: String(site.status).replace(/[<>&"]/g, ''), colour: 'var(--text-dim)', tip: '' };
         const folder = (site.install || [])[0];
         const tip = `Latest tested result on stereopticon.org${folder ? `, using ${folder}` : ''}.${site.notes ? ' ' + site.notes : ''}`.replace(/"/g, '&quot;');
         return `<div class="detail-hero-credits" title="${tip}">wiz3D: <span style="color:${t.colour};font-weight:600;">${t.label}</span>` +
@@ -3697,7 +3727,7 @@ function drawDetailView() {
     }).join('');
     const authors  = selectedProfile.authors?.join(', ') || 'Community';
     const pipeline = PIPELINES[selectedProfile.type];
-    const uevrBtn  = selectedProfile.uevr_profile_url ? `<button class="link-btn" style="border-color:var(--warn);color:var(--warn);" onclick="window.api.openUrl('${selectedProfile.uevr_profile_url}')">Download UEVR Profile ⇩</button>` : '';
+    const uevrBtn  = selectedProfile.uevr_profile_url ? `<button class="link-btn" style="border-color:var(--warn);color:var(--warn);" onclick="window.api.openUrl('${jsUrl(selectedProfile.uevr_profile_url)}')">Download UEVR Profile ⇩</button>` : '';
     // Author list becomes a single anchor opening the fix page (replaces the
     // old "Visit Fix Page" button). Falls back to a plain span if no URL.
     const fixUrl = selectedProfile.url || '';
@@ -3706,7 +3736,7 @@ function drawDetailView() {
     const authorsHtml = isWiz3DType(selectedProfile.type)
         ? `<span id="wiz3dCredits">${_wiz3dCredits || 'wiz3D contributors'}</span>`
         : fixUrl
-            ? `<a href="#" class="fix-credit-link" onclick="window.api.openUrl('${fixUrl}');return false;" title="Open fix page ↗">${authors}</a>`
+            ? `<a href="#" class="fix-credit-link" onclick="window.api.openUrl('${jsUrl(fixUrl)}');return false;" title="Open fix page ↗">${authors}</a>`
             : `<span>${authors}</span>`;
     const reqHtml  = (selectedProfile.prerequisites||[]).map(r=>`<span class="req-badge">REQ: ${r}</span>`).join('');
     // Build a single "Mod" descriptor: pipeline-name + version (if available).
@@ -3720,7 +3750,7 @@ function drawDetailView() {
                     || '';
     const modText = modVersion ? `${modName} ${modVersion}` : modName;
     const modLink = pipeline?.url
-        ? `<a href="#" onclick="window.api.openUrl('${pipeline.url}')" class="pipeline-type-link" title="${pipeline.summary||''}">${modText} ↗</a>`
+        ? `<a href="#" onclick="window.api.openUrl('${jsUrl(pipeline.url)}')" class="pipeline-type-link" title="${pipeline.summary||''}">${modText} ↗</a>`
         : `<span>${modText}</span>`;
     const issuesHtml = (selectedProfile.issues||[]).length ? selectedProfile.issues.map(i=>`<div class="issue-item">• ${i}</div>`).join('') : `<span style="color:var(--text-dim);font-size:12px;">No reported issues.</span>`;
 
@@ -3823,6 +3853,8 @@ function drawDetailView() {
 }
 
 window.switchProfile = fixId => { selectedProfile = visibleFixes(selectedGame).find(f=>f.id===fixId) || selectedProfile; renderDetailView(); updateBottomBar(); loadReshadeStatus(); updateHeadtrackingUI(); };
+// A web address made safe to sit inside onclick="…('…')".
+function jsUrl(u) { return String(u || '').replace(/'/g, '%27').replace(/"/g, '%22').replace(/\\/g, '%5C').replace(/</g, '%3C'); }
 window.openUrl = url => { if (url) window.api.openExternal(url); };
 
 // ═══ HEADTRACKING SYSTEM ═════════════════════════════════════════
@@ -4675,7 +4707,7 @@ async function autoDownloadWiz3D() {
     const s = await window.api.getSettings();
     if (s.autoWiz3d === false) return;
     const st = await window.api.wiz3dStatus();
-    if (!st || st.error || !st.updateAvailable || st.installed?.custom) return;
+    if (!st || st.error || !st.updateAvailable || st.installed?.custom || st.installed?.chosenByUser) return;
     // Never go backwards automatically (a beta installed while on stable).
     if (st.installed?.prerelease && st.channel === 'stable') return;
     showNotice(st.installed ? `Downloading wiz3D ${st.latest.tag}…` : 'Downloading wiz3D for the first time…');
@@ -4879,7 +4911,7 @@ window.openStereoLoom = async function() {
     const st = await window.api.loomStatus();
     if (!st?.installed && !confirm('Download Stereo Loom (about 7 MB) from GitHub and start it?')) return;
     const stop = window.api.onLoomProgress(p => showNotice(`Downloading Stereo Loom… ${p}%`));
-    const r = await window.api.loomOpen();
+    const r = await window.api.loomOpen(selectedDisplay);
     stop();
     showNotice(r.success ? `Stereo Loom ${r.tag} started. It runs in the system tray.` : `Stereo Loom could not start: ${r.message}`);
     refreshLoomStatus();
@@ -5015,7 +5047,9 @@ function visibleFixes(game) {
     // Any game without a wiz3D entry can still try wiz3D: offer an untested
     // fix whose render path comes from the game's .exe (or the game page).
     if (game?._portFix) shown.unshift(game._portFix);
-    else if (game && !fixes.some(f => isWiz3DType(f.type))) shown.push(tryWiz3DFix(game));
+    if (game && (installedFixIds.has(`${game.id}__wiz3d_try`) || (!game._portFix && !fixes.some(f => isWiz3DType(f.type))))) {
+        shown.push(tryWiz3DFix(game));
+    }
     return shown;
 }
 // Graphics APIs wiz3D can inject into. A game that only uses others (DirectX 12,
@@ -5088,6 +5122,12 @@ function portFix(game, port) {
 // Called once the folder has been looked at.
 function offerPortFix(port) {
     const game = selectedGame;
+    if (game._portFix && (!port || port.manual) && !installedFixIds.has(game._portFix.id)) {
+        game._portFix = null;
+        selectedProfile = visibleFixes(game).find(f => f.recommended) || visibleFixes(game)[0];
+        switchProfile(selectedProfile.id);
+        return;
+    }
     if (!port || port.manual || game._portFix || (game.fixes || []).some(f => f.type === 'wiz3d_vulkan')) return;
     game._portFix = portFix(game, port);
     switchProfile(game._portFix.id);
@@ -5523,6 +5563,7 @@ function markFirstRunDone() {
     try { localStorage.setItem(FIRST_RUN_KEY, 'true'); } catch {}
 }
 
+const PRESET_FOR_KIND = { sr_display: 'sr_weave', zondision: 'zondision' };
 // First-run choices are displays: pick the matching card in Settings → Monitors.
 const PRESET_DISPLAY_CARD = { sbs: 'sbs_generic', tab: 'tab_generic', anaglyph: 'anaglyph', vr_native: 'vr_headset',
                               sr_weave: 'sr_display', frame_sequential: 'shutter', zondision: 'zondision' };
@@ -5645,7 +5686,13 @@ window.redoFirstRunPicker = function() {
 // applyDisplayMappingToGlobalSelects has nothing to match against).
 document.addEventListener('DOMContentLoaded', () => {
     // A display already chosen needs no first-run question.
-    setTimeout(() => { try { if (!selectedDisplay || selectedDisplay === 'none') runFirstRunCheck(); } catch {} }, 400);
+    setTimeout(async () => {
+        try {
+            await autoSelectDisplayFromDetection();
+            const asking = document.getElementById('firstRunOutputModal')?.style.display === 'flex';
+            if (!asking && (!selectedDisplay || selectedDisplay === 'none')) runFirstRunCheck();
+        } catch {}
+    }, 400);
 });
 
 // ── Global output settings persistence (Phase 2a) ─────────────
@@ -5842,17 +5889,21 @@ const DETECTED_HARDWARE_TO_DISPLAY = {
     xreal_one:             'ar_glasses',
 };
 
+let connected3D = [];
 async function autoSelectDisplayFromDetection() {
     try {
-        const result = await window.api.displayGetSettings?.();
-        const detected = result?.profiles?.find(p => p.detected);
-        if (!detected) return;
-        const target = DETECTED_HARDWARE_TO_DISPLAY[detected.id];
-        if (!target) return;
-        // Don't override an already-selected display.
-        if (selectedDisplay && selectedDisplay !== 'none') return;
-        const opt = document.querySelector(`#displayDropdown .dd-option[data-value="${target}"]`);
-        if (opt) opt.click();   // reuses the existing click handler that wires output/etc.
+        const monitors = await window.api.connectedDisplays();
+        connected3D = (monitors || []).filter(m => m.kind);
+        const pick = OutputRules.chooseDisplay(selectedDisplay, connected3D.map(m => m.kind));
+        if (pick.ask) { showFirstRunPicker(new Set(connected3D.map(m => PRESET_FOR_KIND[m.kind])), connected3D.map(m => m.name).join(' and '),
+            'More than one 3D display is connected. Which one do you play on?'); return; }
+        if (!pick.select) return;
+        const opt = document.querySelector(`#displayDropdown .dd-option[data-value="${pick.select}"]`);
+        if (!opt) return;
+        const name = connected3D.find(m => m.kind === pick.select)?.name || '';
+        opt.click();
+        markFirstRunDone();
+        showNotice(`Found your 3D display (${name}): set to ${opt.dataset.label}. Change it in Settings → Monitors.`);
     } catch (e) {
         console.warn('[autoDetect] display detection failed:', e.message);
     }

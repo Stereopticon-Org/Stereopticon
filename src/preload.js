@@ -53,8 +53,8 @@ getDisplaySoftwareStatus:  (familyId, deviceId)        =>
     displayWriteSetting: (profileId, settingId, value)    => ipcRenderer.invoke('display:writeSetting', { profileId, settingId, value }),
 
     // Installer
-    installFix: (profile, gameId, gamePath, exeName, defaultWiz3dPath) =>
-        ipcRenderer.invoke('install:fix', { profile, gameId, gamePath, exeName, defaultWiz3dPath: defaultWiz3dPath || null }),
+    installFix: (profile, gameId, gamePath, exeName, defaultWiz3dPath, siteExe) =>
+        ipcRenderer.invoke('install:fix', { profile, gameId, gamePath, exeName, defaultWiz3dPath: defaultWiz3dPath || null, siteExe: siteExe || null }),
     installUEVRProfile: (profile) =>
         ipcRenderer.invoke('install:uevrProfile', { profile }),
     onInstallProgress: (callback) => {
@@ -167,7 +167,8 @@ getDisplaySoftwareStatus:  (familyId, deviceId)        =>
 
     // Stereo Loom
     loomStatus: () => ipcRenderer.invoke('loom:status'),
-    loomOpen:   () => ipcRenderer.invoke('loom:open'),
+    loomOpen:          (display) => ipcRenderer.invoke('loom:open', display || null),
+    connectedDisplays: () => ipcRenderer.invoke('display:connected'),
     onLoomProgress: (callback) => {
         const handler = (_e, pct) => callback(pct);
         ipcRenderer.on('loom:progress', handler);

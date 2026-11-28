@@ -89,7 +89,10 @@ function snapshot(root) {
     return { files, dirs };
 }
 
-function begin(fixId, gamePath) {
+// exact: the installer reports every file it writes through beforeWrite, so
+// only those are recorded. Anything else that changes in the folder while it
+// runs (a save, a store update) is left alone, on success and on failure.
+function begin(fixId, gamePath, { exact = false } = {}) {
     const staging = path.join(fixDir(fixId), 'staging');
     fs.rmSync(staging, { recursive: true, force: true });
 
@@ -99,11 +102,14 @@ function begin(fixId, gamePath) {
         staging,
         before: snapshot(gamePath),
         staged: new Set(),
+        written: exact ? new Map() : null,      // rel -> whether it was there before
     };
 
     // Copy the current version of a file aside, once, if it exists.
     const stage = rel => {
-        if (session.staged.has(rel) || !session.before.files.has(rel)) return;
+        if (session.staged.has(rel)) return;
+        // Asking the disk, not the snapshot, ignores differences in capitals.
+        if (!fs.existsSync(path.join(gamePath, rel))) return;
         const dest = path.join(staging, rel);
         try {
             fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -115,8 +121,12 @@ function begin(fixId, gamePath) {
     session.beforeWrite = absPath => {
         const rel = toRel(path.relative(gamePath, absPath));
         if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return;
+        if (session.written && !session.written.has(rel)) {
+            session.written.set(rel, fs.existsSync(path.join(gamePath, rel)));
+        }
         stage(rel);
     };
+    if (exact) return session;
 
     for (const [rel, info] of session.before.files) {
         if (rel.includes('/')) continue;
@@ -130,6 +140,19 @@ function begin(fixId, gamePath) {
 }
 
 function diff(session) {
+    if (session.written) {
+        const entries = [...session.written];
+        const added = entries.filter(([rel, existed]) => !existed && fs.existsSync(path.join(session.gamePath, rel))).map(([rel]) => rel);
+        const changed = entries.filter(([, existed]) => existed).map(([rel]) => rel);
+        // Folders that were not there before and hold a file just written.
+        const wanted = new Set();
+        for (const rel of added) {
+            const parts = rel.split('/');
+            for (let i = 1; i < parts.length; i++) wanted.add(parts.slice(0, i).join('/'));
+        }
+        const had = new Set([...session.before.dirs].map(d => d.toLowerCase()));
+        return { added, changed, addedDirs: [...wanted].filter(d => !had.has(d.toLowerCase())) };
+    }
     const after = snapshot(session.gamePath);
     const added = [], changed = [], addedDirs = [];
     for (const [rel, info] of after.files) {
@@ -165,7 +188,15 @@ function finish(session, { rollback = false } = {}) {
         return null;
     }
 
-    const manifest = loadManifest(fixId) || {
+    let manifest = loadManifest(fixId);
+    // A record for another folder (the game moved): keep its backups aside and
+    // start afresh rather than mixing the two.
+    if (manifest && path.resolve(manifest.gamePath).toLowerCase() !== path.resolve(gamePath).toLowerCase()) {
+        const kept = path.join(fixDir(fixId), 'files');
+        if (fs.existsSync(kept)) fs.renameSync(kept, `${kept}.${Date.now()}`);
+        manifest = null;
+    }
+    manifest = manifest || {
         version: 1, fixId, gamePath, added: [], replaced: [], unrecoverable: [], addedDirs: [],
     };
     manifest.gamePath = gamePath;
@@ -203,7 +234,7 @@ function uninstall(fixId, fixType) {
 
     const gamePath = manifest.gamePath;
     if (!gamePath || !fs.existsSync(gamePath)) {
-        return { success: false, removed: [], restored: [], locked: [],
+        return { success: false, missing: true, removed: [], restored: [], locked: [],
                  message: `Game folder not found:\n${gamePath}` };
     }
 

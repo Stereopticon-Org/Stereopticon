@@ -31,8 +31,8 @@ You do not need Node.js, git or any other developer tools to use these builds.
 
 ## Using it
 
-1. **Pick your display and output** in Settings (the gear, bottom left): for example Simulated Reality for an Acer SpatialLabs or Samsung Odyssey 3D, Half Side-by-Side for a 3D TV or AR glasses, or Anaglyph for red/cyan glasses. Games then use that display's output; if you change the output, **Restore display output** puts it back.
-2. **Choose a game** from the library. It lists the games wiz3D has an entry for; the **wiz3D status** filters show which are reported working. Games installed through Steam are found automatically; for others, set the game folder with the folder button.
+1. **Pick your display and output** in Settings (the gear, bottom left): for example Simulated Reality for an Acer SpatialLabs or Samsung Odyssey 3D, Half Side-by-Side for a 3D TV or AR glasses, or Anaglyph for red/cyan glasses. Games then use that display's output; if you change the output, **Restore display output** puts it back. A Zondision or Simulated Reality display that is plugged in is recognised and selected for you (with both connected, you are asked), and Stereo Loom's output is set to match when it opens.
+2. **Choose a game** from the library. It lists the games wiz3D has an entry for. Several filters can be on at once (for example *Own 3D mode* with *On this PC*); the **wiz3D status** filters show which are reported working. Games installed through Steam are found automatically; for others, set the game folder with the folder button.
 3. **Install wiz3D** for that game. The first time, Stereopticon downloads the latest wiz3D release from GitHub. It reads the game's .exe to pick the right build (DirectX version, 32-bit or 64-bit) and copies it next to the .exe.
 4. **Launch**. Stereopticon writes your output mode into wiz3D's config just before the game starts.
 

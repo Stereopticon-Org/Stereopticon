@@ -279,8 +279,18 @@ const OUTPUT_MODE = {
     sr_weave:                  9,   // Simulated Reality weave
 };
 
-function outputModeFor(outputId) {
-    return outputId ? OUTPUT_MODE[outputId] : undefined;
+// OutputMode 11 (NVIDIA 3D Vision glasses, falling back to half side-by-side
+// without the glasses or driver) arrived in wiz3D 0.5.
+function atLeast(version, want) {
+    const v = /(\d+)\.(\d+)\.(\d+)/.exec(String(version || ''));
+    if (!v) return false;
+    for (let i = 0; i < 3; i++) if (+v[i + 1] !== want[i]) return +v[i + 1] > want[i];
+    return true;
+}
+function outputModeFor(outputId, wiz3dVersion = null) {
+    if (!outputId) return undefined;
+    if (outputId === 'frame_sequential') return atLeast(wiz3dVersion, [0, 5, 0]) ? 11 : undefined;
+    return OUTPUT_MODE[outputId];
 }
 
 // Config file each wiz3D fix type reads.
@@ -339,7 +349,7 @@ function applyLaunchConfig(ctx) {
     }
 
     // OutputMode 13: wiz3D drives a Zondision display itself.
-    const outputMode = userOverrides?.wiz3dOutput === 'zondision' ? 13 : outputModeFor(outputId);
+    const outputMode = userOverrides?.wiz3dOutput === 'zondision' ? 13 : outputModeFor(outputId, record?.wiz3dVersion);
     if (outputId && outputMode === undefined) {
         result.warnings.push(`wiz3D has no output mode for "${outputId}"; leaving the configured mode unchanged`);
     }

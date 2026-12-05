@@ -47,4 +47,8 @@ test('output ids map onto wiz3D OutputMode numbers', () => {
     assert.strictEqual(c.outputModeFor('interleaved_col'), 7);
     assert.strictEqual(c.outputModeFor('sr_weave'), 9);
     assert.strictEqual(c.outputModeFor('vr_native'), undefined);
+    // Shutter glasses: wiz3D 0.5's 3D Vision output, nothing for older builds.
+    assert.strictEqual(c.outputModeFor('frame_sequential', 'v0.5.0'), 11);
+    assert.strictEqual(c.outputModeFor('frame_sequential', 'v0.4.3-nightly.2026-11-28-9ec09255'), undefined);
+    assert.strictEqual(c.outputModeFor('frame_sequential', 'custom-mybuild'), undefined);
 });

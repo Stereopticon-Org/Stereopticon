@@ -2,8 +2,8 @@ name: Release
 
 # Push a version tag (e.g. v0.1.0) to build the Windows installer and the
 # portable zip and attach them to a draft GitHub release for that tag.
-# The tag must match "version" in package.json. Review the draft, write
-# the release notes, then publish it from the Releases page.
+# The tag must match "version" in package.json. Review the draft, add the
+# release notes from CHANGELOG.md, then publish it from the Releases page.
 on:
   push:
     tags: ['v*']
@@ -32,6 +32,14 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match package.json version $version"
             exit 1
           fi
+      # Stereopticon's own SteamGridDB key, if the SGDB_API_KEY secret is set,
+      # so artwork works without each user getting a key.
+      - name: Add build-time keys
+        shell: bash
+        env:
+          SGDB_API_KEY: ${{ secrets.SGDB_API_KEY }}
+        run: |
+          node -e "require('fs').writeFileSync('modules/builtin-keys.json', JSON.stringify({ steamGridDb: process.env.SGDB_API_KEY || '' }))"
       # A tag builds and uploads to a draft release. Running the workflow by
       # hand (Actions → Release → Run workflow) only builds, as a test: the
       # files are kept as a workflow artifact and no release is touched.

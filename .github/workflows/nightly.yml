@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   nightly:
+    # A release commit ("Release 1.0.0") gets a proper release from its tag instead.
+    if: ${{ !startsWith(github.event.head_commit.message, 'Release ') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -36,8 +38,8 @@ jobs:
         id: version
         shell: bash
         run: |
-          # The next patch version: nightlies after 0.1.0 are 0.1.1-nightly.<UTC
-          # time>, newer than the release and older than 0.1.1. The fixed-width
+          # The next patch version: nightlies after 1.0.0 are 1.0.1-nightly.<UTC
+          # time>, newer than the release and older than 1.0.1. The fixed-width
           # time (202611251230) keeps GitHub's Releases page, which sorts tags
           # as text, in date order; a run number put nightly.8 above nightly.11.
           base=$(node -p "const [a,b,c]=require('./package.json').version.split('-')[0].split('.').map(Number); [a,b,c+1].join('.')")

@@ -4,7 +4,8 @@
 
 <p align="center"><a href="https://stereopticon.org">stereopticon.org</a></p>
 
-<img width="1973" height="1200" alt="Screenshot 2026-05-16 175749" src="https://github.com/user-attachments/assets/2dd2bc5f-2178-4a7a-9251-bb3ca19685f8" />
+<img width="900" height="600" alt="Screenshot 2026-11-24 235739" src="https://github.com/user-attachments/assets/ad3ca06f-bc56-40a3-90c8-0e5e743342cc" />
+
 
 
 **A launcher for playing PC games in stereo 3D.**

@@ -2,7 +2,7 @@
   "name": "stereopticon",
   "productName": "Stereopticon",
   "description": "Open-source launcher for stereo 3D and head tracking in PC games. First release: a front end for wiz3D.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "effcol",
   "homepage": "https://stereopticon.org",
   "repository": {

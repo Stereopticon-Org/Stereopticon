@@ -1,12 +1,27 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (December 2026)
 
-- wiz3D's nightly build is found again: it is now always called wiz3D-nightly.zip, and its date and commit are read from its title.
-- wiz3D 0.5's Vulkan injector for Red Dead Redemption 2, DOOM (2016), DOOM Eternal, Wolfenstein II, Wolfenstein: Youngblood and No Man's Sky, with their status from stereopticon.org. Other Vulkan games can try it too, instead of being marked "not supported yet".
-- wiz3D goes next to the game's own .exe when Steam only lists a launcher (DOOM Eternal's idTechLauncher.exe).
-- A wiz3D release's own log folder is no longer copied into the game.
-- Linux (experimental): an AppImage, which updates itself, and a .tar.gz. It finds Steam (native, Flatpak or Snap) and Heroic (Epic and GOG) games, launches them through Steam or Heroic (or Wine), and after installing wiz3D copies the Proton launch option it needs (`WINEDLLOVERRIDES="d3d9=n,b" %command%`). Stereo Loom and display detection are Windows only.
+Support for wiz3D 0.5, its Vulkan games, and a first Linux build.
+
+### wiz3D 0.5
+
+- **Nightly builds are found again.** wiz3D's nightly is now always called `wiz3D-nightly.zip`, which Stereopticon 1.0 did not recognise, so it kept showing the older 0.4.3 nightly. Tick **Use wiz3D beta releases** in Settings to get the newest one.
+- **Vulkan games.** wiz3D 0.5's Vulkan stereo injector is offered for Red Dead Redemption 2, DOOM (2016), DOOM Eternal, Wolfenstein II: The New Colossus, Wolfenstein: Youngblood and No Man's Sky, with their status from stereopticon.org. Other Vulkan games can try it too, instead of being marked "not supported yet".
+- **The game's own .exe.** wiz3D goes next to the game's own .exe when Steam only lists a launcher. For example, DOOM Eternal now gets it next to `DOOMEternalx64vk.exe`, not `idTechLauncher.exe`.
+- **No leftover logs.** A wiz3D release's own log folder is no longer copied into the game.
+
+### Linux (experimental)
+
+- **Downloads:** an AppImage, which updates itself, and a .tar.gz.
+- **Finding games:** Steam games (native, Flatpak or Snap) and Heroic games (Epic and GOG).
+- **Launching:** through Steam or Heroic, or Wine for other games.
+- **Proton:** Proton only loads wiz3D with a launch option. After installing wiz3D, Stereopticon copies the option the game needs (for example `WINEDLLOVERRIDES="d3d9=n,b" %command%`) and says where to paste it.
+- **Windows only:** Stereo Loom and display detection, so choose your display yourself.
+
+### Known limits
+
+- wiz3D has not yet been tested in a game on Linux. Please use **Report a result** if you try it.
 
 ## 1.0.0 (December 2026)
 

@@ -352,6 +352,7 @@ function normaliseWiz3DApi(value) {
     const v = String(Array.isArray(value) ? value[0] : value || '').toLowerCase().replace(/\s+/g, '');
     if (!v) return null;
     if (/opengl|ogl/.test(v))           return 'opengl';
+    if (/vulkan|^vk$/.test(v))          return 'vulkan';
     if (/12/.test(v))                   return 'dx12';
     if (/1[01]/.test(v))                return 'dx10-11';
     if (/(^|[^0-9])9/.test(v))          return 'dx9';
@@ -388,6 +389,7 @@ function resolveWiz3DTarget(profile, game, pe) {
             }
             if (api === 'dx9')     return { rel: ['Stereo-Injector', 'DX9', bits], api, arch, sources };
             if (api === 'dx10-11') return { rel: ['Stereo-Injector', 'DX10-11', bits], api, arch, sources };
+            if (api === 'vulkan') return resolveWiz3DTarget({ ...profile, type: 'wiz3d_vulkan' }, game, pe);
             return { error: api
                 ? `wiz3D's stereo injector does not support ${api.toUpperCase()} games yet.`
                 : `Could not tell which graphics API this game uses, so wiz3D cannot pick its files. ` +
@@ -442,8 +444,8 @@ async function prepareWiz3D(profile, gamePath, exeName, onProgress = () => {}, g
     if (target.error) return { error: target.error };
 
     let srcDir = path.join(wiz.dir, ...target.rel);
-    // The Vulkan injector is newer than the last full release: unless a version
-    // was chosen, take the newest build, which may be a beta.
+    // The Vulkan injector arrived in wiz3D 0.5: if the default is older and no
+    // version was chosen, take the newest build.
     if (!fs.existsSync(srcDir) && target.api === 'vulkan' && !choice.version) {
         try {
             const newest = (await wiz3dManager.listReleases())[0];
@@ -475,7 +477,8 @@ async function installWiz3D(profile, gamePath, exeName, onProgress, beforeWrite,
         for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
             const s = path.join(from, entry.name);
             const d = path.join(into, entry.name);
-            if (entry.isDirectory()) copyAll(s, d);
+            // A release may carry its builder's own wiz3D_Logs; the game makes its own.
+            if (entry.isDirectory()) { if (!/^wiz3D_Logs$/i.test(entry.name)) copyAll(s, d); }
             else {
                 beforeWrite?.(d);
                 fs.copyFileSync(s, d);

@@ -22,6 +22,8 @@ jobs:
     # A release commit ("Release 1.0.0") gets a proper release from its tag instead.
     if: ${{ !startsWith(github.event.head_commit.message, 'Release ') }}
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -88,3 +90,45 @@ jobs:
           name: Stereopticon-portable-${{ steps.version.outputs.version }}
           path: dist/*-portable.zip
           retention-days: 14
+
+  # The Linux AppImage and .tar.gz, added to the nightly the Windows job made.
+  linux:
+    needs: nightly
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build the catalogue bundle
+        run: npm run bundle
+      # Start the app on a virtual screen and fail on any start-up error.
+      - name: Start-up check
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgbm1 libnss3 libasound2t64 > /dev/null
+          STEREOPTICON_SMOKE="$PWD/linux-smoke.png" xvfb-run -a npx electron . --no-sandbox
+      - name: Keep the start-up screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          retention-days: 14
+          name: linux-screenshot-${{ needs.nightly.outputs.version }}
+          path: linux-smoke.png
+          if-no-files-found: ignore
+      - name: Set the nightly version
+        run: npm version --no-git-tag-version --allow-same-version "${{ needs.nightly.outputs.version }}"
+      - name: Add build-time keys
+        env:
+          SGDB_API_KEY: ${{ secrets.SGDB_API_KEY }}
+        run: |
+          node -e "require('fs').writeFileSync('modules/builtin-keys.json', JSON.stringify({ steamGridDb: process.env.SGDB_API_KEY || '' }))"
+      - name: Build the AppImage and .tar.gz
+        run: npx electron-builder --linux --publish never
+      - name: Add them to the nightly pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "v${{ needs.nightly.outputs.version }}" dist/*.AppImage dist/*.tar.gz --clobber

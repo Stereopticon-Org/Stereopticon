@@ -22,8 +22,10 @@ Get the newest release from the [Releases page](https://github.com/Stereopticon-
 |---|---|
 | `Stereopticon-Setup-<version>.exe` | You want a normal install with a Start menu entry and an uninstaller. It can update itself. |
 | `Stereopticon-<version>-portable.zip` | You want to run it from any folder without installing. Unzip and run `Stereopticon.exe`. |
+| `Stereopticon-<version>-linux-x86_64.AppImage` | Linux (experimental). Make it executable and run it. It can update itself. |
+| `Stereopticon-<version>-linux-x86_64.tar.gz` | Linux, without the AppImage. |
 
-Windows only (64-bit Windows 10 or 11). The builds are not code-signed yet, so Windows SmartScreen may say it "protected your PC" the first time: choose **More info**, then **Run anyway**.
+Windows: 64-bit Windows 10 or 11. The builds are not code-signed yet, so Windows SmartScreen may say it "protected your PC" the first time: choose **More info**, then **Run anyway**.
 
 You do not need Node.js, git or any other developer tools to use these builds.
 
@@ -66,6 +68,10 @@ When a game and display need it, Stereopticon opens [Stereo Loom](https://github
 
 If a game folder (or an .exe you add) holds one that wiz3D's Vulkan injector [supports](https://github.com/Stereopticon-Org/wiz3D/blob/main/wiki/API-Vulkan.md), the game page offers it and installs wiz3D next to the right program, and launches it through its own launcher. RPCS3 and KytyPS5 need setting up by hand.
 
+### Linux (experimental)
+
+The Linux build finds games from Steam (native, Flatpak or Snap) and Heroic (Epic and GOG), and starts them through Steam or Heroic (or Wine, for other games). Proton only loads wiz3D's DLLs with an override, so after installing wiz3D Stereopticon copies the launch option the game needs, for example `WINEDLLOVERRIDES="d3d9=n,b" %command%`: paste it into the game's Steam launch options (right-click the game, Properties). In Heroic or Lutris, add `WINEDLLOVERRIDES` as an environment variable instead. Stereo Loom and display detection are Windows only, so choose your display yourself.
+
 ### Reports and logs
 
 **Report a result** on a game page (or **Report a problem** in Settings) saves a zip with a short report, your system details, Stereopticon's log and the wiz3D logs and config from the game folder, then opens a pre-filled GitHub issue for you to check, attach the zip to and submit. Nothing is sent without you submitting it.
@@ -95,6 +101,7 @@ Or double-click `Stereopticon.cmd`, which installs dependencies on first run and
 | `npm test` | Run the tests. |
 | `npm run bundle` | Rebuild the catalogue index (`data/_bundle.json`, `data/_sidebar.json`) after editing `data/games/`. |
 | `npm run dist` | Build the installer and portable zip into `dist/`. |
+| `npm run dist:linux` | Build the AppImage and .tar.gz into `dist/` (on Linux). |
 
 ### Nightly builds and releases
 
@@ -107,7 +114,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-The [Release workflow](.github/workflows/release.yml) runs the tests, builds both files and attaches them to a **draft** release for that tag. Add the notes on the Releases page and publish it. The [CI workflow](.github/workflows/ci.yml) runs the tests on pull requests.
+The [Release workflow](.github/workflows/release.yml) runs the tests, builds the Windows and Linux files and attaches them to a **draft** release for that tag. Add the notes on the Releases page and publish it. The [CI workflow](.github/workflows/ci.yml) runs the tests on pull requests.
 
 ## What's in the repository
 

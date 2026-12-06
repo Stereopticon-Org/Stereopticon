@@ -102,6 +102,7 @@ function setDisplayOutput(display) {
 }
 
 async function open(onProgress) {
+    if (process.platform !== 'win32') throw new Error('Stereo Loom runs on Windows only.');
     const loom = installed() || await download(onProgress);
     await startWithRetry(loom.exe);
     return loom;

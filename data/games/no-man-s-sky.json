@@ -2,16 +2,42 @@
   "id": "nomanssky",
   "title": "No Man's Sky",
   "developer": "Unknown",
-  "graphics_api": "",
+  "graphics_api": "vulkan",
   "default_path": "",
-  "exe_name": "",
+  "exe_name": "NMS.exe",
   "fixes": [
+    {
+      "id": "no_man_s_sky_wiz3d_vulkan",
+      "name": "wiz3D (Vulkan)",
+      "type": "wiz3d_vulkan",
+      "cost": "free",
+      "authors": [
+        "effcol",
+        "iZ3D (original)",
+        "bo3b (open-source release)"
+      ],
+      "url": "https://github.com/Stereopticon-Org/wiz3D/blob/main/wiki/API-Vulkan.md",
+      "license": "LGPL-2.1",
+      "recommended": true,
+      "rendering_method": "Dual-View Rendering",
+      "headtracking": "None",
+      "native_outputs": [
+        "sbs_half",
+        "sr_weave"
+      ],
+      "pipeline_overrides": {},
+      "wiz3d_status": "working",
+      "wiz3d_section": "Vulkan Games",
+      "wiz3d_api_raw": "Vulkan",
+      "wiz3d_bits": "x64",
+      "notes": "Replaces the game's own `vulkan-1.dll` (Stereopticon keeps it to put back). A game update puts the game's copy back, so install wiz3D again after updating. DLAA works. Needs wiz3D 0.5 or later. Do not run the game as administrator."
+    },
     {
       "id": "no_man_s_sky_superdepth3d",
       "name": "SuperDepth3D",
       "type": "superdepth3d",
       "cost": "free",
-      "recommended": true,
+      "recommended": false,
       "rendering_method": "Depth Map Reprojection",
       "headtracking": "None",
       "native_outputs": [],
@@ -22,5 +48,5 @@
       "compat_mode": "3D"
     }
   ],
-  "steam_app_id": ""
+  "steam_app_id": "275850"
 }

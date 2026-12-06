@@ -174,6 +174,33 @@ function createWindow() {
             }
         }, 6000));
     }
+
+    // CI check: STEREOPTICON_SMOKE=<file.png> starts the app, lets the library
+    // scan run, saves a screenshot and exits 1 if the page or the main process
+    // logged an error, so a build that cannot start is caught before release.
+    if (process.env.STEREOPTICON_SMOKE) {
+        const errors = [];
+        win.webContents.on('console-message', (...args) => {
+            const d = args[0]?.level !== undefined ? args[0] : { level: args[1], message: args[2], sourceId: args[4] };
+            if (d.level === 'error' || d.level === 3) errors.push(`page: ${d.message} (${d.sourceId || ''})`);
+        });
+        win.webContents.on('render-process-gone', (_, d) => errors.push(`page crashed: ${d.reason}`));
+        process.on('uncaughtException', e => errors.push(`main: ${e.stack || e.message}`));
+        process.on('unhandledRejection', e => errors.push(`main (promise): ${e?.stack || e}`));
+        win.webContents.once('did-finish-load', () => setTimeout(async () => {
+            try {
+                const games = await win.webContents.executeJavaScript('(window.gamesData || gamesData || []).length').catch(() => -1);
+                const img = await win.webContents.capturePage();
+                fs.writeFileSync(process.env.STEREOPTICON_SMOKE, img.toPNG());
+                console.log(`[smoke] ${process.platform}: ${games} games listed, ${errors.length} error(s)`);
+                for (const e of errors) console.log(`[smoke] ${e}`);
+                if (games <= 0) errors.push('no games listed');
+            } catch (e) {
+                errors.push(`smoke: ${e.message}`);
+            }
+            app.exit(errors.length ? 1 : 0);
+        }, 12000));
+    }
 }
 
 // ── Display / monitor settings ────────────────────────────────
@@ -278,6 +305,21 @@ ipcMain.handle('install:fix', async (event, { profile, gameId, gamePath, exeName
         });
         logger[result.success ? 'info' : 'warn']('install', result.success ? 'Installed' : 'Install failed', result.message || '');
         if (session) installManifest.finish(session, { rollback: !result.success });
+        // Linux: Proton and Wine only load wiz3D's DLLs with an override, which
+        // for a Steam game goes in its launch options. Copy it, ready to paste.
+        let wineOverrides = null;
+        if (result.success && process.platform !== 'win32') {
+            const proton = require('../modules/proton');
+            wineOverrides = proton.envOverride(result.installedFiles || []);
+            if (wineOverrides) {
+                const opts = proton.steamLaunchOptions(result.installedFiles);
+                try { require('electron').clipboard.writeText(opts); } catch { /* no clipboard */ }
+                result.message = `${result.message || 'Installed.'}\n\nOn Linux, Proton needs this in the game's Steam launch options ` +
+                    `(right-click the game → Properties → Launch Options). It has been copied, ready to paste:\n${opts}\n\n` +
+                    `In Heroic or Lutris, add the environment variable WINEDLLOVERRIDES=${wineOverrides} instead.`;
+                logger.info('install', `Wine overrides for ${gameId}: ${wineOverrides}`);
+            }
+        }
         if (result.success) {
             const isPending = ['uevr','ue3d'].includes(profile.type);
             markInstalled(profile.id, gameId, gamePath, profile.download_url, {
@@ -287,6 +329,7 @@ ipcMain.handle('install:fix', async (event, { profile, gameId, gamePath, exeName
                 ...(result.installDir   ? { installDir:   result.installDir }   : {}),
                 ...(result.wiz3dVersion ? { wiz3dVersion: result.wiz3dVersion, wiz3dVariant: result.variant,
                                             wiz3dPath: result.wiz3dPath || null } : {}),
+                ...(wineOverrides ? { wineOverrides } : {}),
             });
         }
         return { success: true, ...result, replaced };
@@ -609,6 +652,7 @@ srReshade_v2.1.0.addon64 = false
 // Uses PowerShell + SendKeys as a zero-dependency fallback.
 // AHK is NOT required; fall back gracefully if unavailable.
 ipcMain.handle('launch:sendKeys', async (_, { keys, delayMs = 2000 }) => {
+    if (process.platform !== 'win32') return { success: false, message: 'Sending keys is Windows only.' };
     await new Promise(r => setTimeout(r, delayMs));
     // Convert AHK-style notation to PowerShell SendKeys notation
     // AHK: +3d (Shift+3+d)  →  PS: +3d  (same for basic combos)
@@ -662,8 +706,10 @@ ipcMain.handle('pipeline:execute', async (_, input) => {
 //      games that need one and runs the exe from its own folder.
 // wiz3D sits next to the game's exe, so it loads whichever way it starts.
 // Settings → General → "Launch Steam and Epic games through their launcher".
+// On Linux a Windows game can only start through Proton or Wine, so a
+// launcher (Steam or Heroic) is always used when there is one.
 function launcherUrlFor(gameId, exePath) {
-    if (appSettings.get('launchViaLaunchers') === false || !gameId) return null;
+    if (!gameId || (appSettings.get('launchViaLaunchers') === false && process.platform === 'win32')) return null;
     const scan = gameLibraries.cached();
     const row = userGames.list().find(g => g.id === gameId);
     const appId = scan?.steamIds?.[gameId] || row?.steam_app_id || loadOneGame(gameId)?.steam_app_id;
@@ -685,9 +731,11 @@ ipcMain.handle('game:launch', async (_, { exePath, gameId }) => {
     const url = launcherUrlFor(gameId, exePath);
     if (url) {
         logger.info('launch', `Launching ${gameId} through its launcher: ${url}`);
-        try { await shell.openExternal(url); return { success: true, via: url.startsWith('steam:') ? 'Steam' : 'Epic' }; }
+        const via = url.startsWith('steam:') ? 'Steam' : url.startsWith('heroic:') ? 'Heroic' : 'Epic';
+        try { await shell.openExternal(url); return { success: true, via }; }
         catch (e) { logger.warn('launch', `Launcher URL failed (${e.message}); starting the exe instead`); }
     }
+    if (process.platform !== 'win32') return launchWithWine(exePath, gameId);
     logger.info('launch', `Launching ${exePath}`);
     // Start-Process goes through Windows' shell: the admin prompt appears for
     // games that need it, the game runs from its own folder, and nothing of
@@ -704,6 +752,27 @@ ipcMain.handle('game:launch', async (_, { exePath, gameId }) => {
             });
     });
 });
+
+// Linux, a game no launcher knows: Wine, with the overrides wiz3D needs.
+function launchWithWine(exePath, gameId) {
+    const { execFileSync } = require('child_process');
+    let wine = null;
+    try { wine = execFileSync('which', ['wine'], { encoding: 'utf8' }).trim() || null; } catch { /* not installed */ }
+    if (!wine) {
+        return { success: false, message: 'Wine was not found. Start this game from Steam, Heroic or Lutris, or install Wine. ' +
+            'wiz3D needs the WINEDLLOVERRIDES setting shown when it was installed.' };
+    }
+    const record = Object.values(getAllInstalled()).find(r => r.gameId === gameId && r.wineOverrides);
+    const env = { ...process.env, ...(record ? { WINEDLLOVERRIDES: record.wineOverrides } : {}) };
+    logger.info('launch', `Launching ${exePath} with Wine${record ? ` (WINEDLLOVERRIDES=${record.wineOverrides})` : ''}`);
+    try {
+        spawn(wine, [exePath], { cwd: path.dirname(exePath), env, detached: true, stdio: 'ignore' }).unref();
+        return { success: true, via: 'Wine' };
+    } catch (e) {
+        return { success: false, message: `Could not start the game with Wine:
+${e.message}` };
+    }
+}
 
 // ── Launch game + UEVR Injector ───────────────────────────────
 // For UEVR / UE3D fixes.
@@ -870,7 +939,7 @@ ipcMain.handle('dialog:openDirectory', async () => {
 
 // ── External URLs ─────────────────────────────────────────────
 // Web pages, mail and Steam only: never files or other programs' schemes.
-ipcMain.handle('shell:openExternal', (_, url) => /^(https?|mailto|steam):/i.test(String(url)) ? shell.openExternal(String(url)) : false);
+ipcMain.handle('shell:openExternal', (_, url) => /^(https?|mailto|steam|heroic):/i.test(String(url)) ? shell.openExternal(String(url)) : false);
 // Reveal a local folder in Explorer/Finder. Used by the game-list right-
 // click "Browse local files" action. Falls back to the parent directory if
 // the exact path doesn't exist (e.g. user passed an exe that hasn't been
@@ -1180,6 +1249,9 @@ async function resolveGameExe({ gameId, gamePath, exeName, siteExe, steamAppId }
         const reported = scan?.exes?.[gameId] || row?.exe_path;
         const best = reported && inFolder(reported) ? steamLaunch.bestGameExe([reported]) : null;
         if (best) { exePath = best; source = 'launcher'; }
+        // The catalogue's exe, when it is there, beats Steam's launch entry,
+        // which can be a launcher (DOOM Eternal lists only idTechLauncher.exe).
+        if (!exePath && exeName) { exePath = findGameExe(gamePath, exeName); if (exePath) source = 'catalogue'; }
         const appId = steamAppId || scan?.steamIds?.[gameId] || row?.steam_app_id;
         if (!exePath && appId) {
             const fromSteam = await steamLaunch.findExe(appId, gamePath);

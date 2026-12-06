@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- wiz3D's nightly build is found again: it is now always called wiz3D-nightly.zip, and its date and commit are read from its title.
+- wiz3D 0.5's Vulkan injector for Red Dead Redemption 2, DOOM (2016), DOOM Eternal, Wolfenstein II, Wolfenstein: Youngblood and No Man's Sky, with their status from stereopticon.org. Other Vulkan games can try it too, instead of being marked "not supported yet".
+- wiz3D goes next to the game's own .exe when Steam only lists a launcher (DOOM Eternal's idTechLauncher.exe).
+- A wiz3D release's own log folder is no longer copied into the game.
+- Linux (experimental): an AppImage, which updates itself, and a .tar.gz. It finds Steam (native, Flatpak or Snap) and Heroic (Epic and GOG) games, launches them through Steam or Heroic (or Wine), and after installing wiz3D copies the Proton launch option it needs (`WINEDLLOVERRIDES="d3d9=n,b" %command%`). Stereo Loom and display detection are Windows only.
+
 ## 1.0.0 (December 2026)
 
 The first full release of Stereopticon: a launcher that finds your games, sets up [wiz3D](https://github.com/Stereopticon-Org/wiz3D) for each one, sets the output for your 3D display and launches the game.

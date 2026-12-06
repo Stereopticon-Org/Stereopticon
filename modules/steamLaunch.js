@@ -55,7 +55,7 @@ function windowsExes(launch) {
     const rank = e => (NOT_THE_GAME.test(path.basename(e.executable)) ? 2 : 0) +
                       (e.type && !/default|none/i.test(e.type) ? 1 : 0);
     return forWindows.sort((a, b) => rank(a) - rank(b))
-        .map(e => e.executable.replace(/^\.[\\/]/, '').replace(/\//g, '\\'));
+        .map(e => e.executable.replace(/^\.[\\/]/, '').replace(/[\\/]/g, path.sep));
 }
 
 /** Relative exe paths Steam lists for an app ([] if none or offline). */

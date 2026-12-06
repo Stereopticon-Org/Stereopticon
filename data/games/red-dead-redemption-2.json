@@ -2,9 +2,36 @@
   "id": "reddeadredemption2",
   "title": "Red Dead Redemption 2",
   "developer": "Unknown",
-  "graphics_api": "",
+  "graphics_api": "vulkan",
   "default_path": "",
-  "exe_name": "",
-  "fixes": [],
-  "steam_app_id": ""
+  "exe_name": "RDR2.exe",
+  "fixes": [
+    {
+      "id": "red_dead_redemption_2_wiz3d_vulkan",
+      "name": "wiz3D (Vulkan)",
+      "type": "wiz3d_vulkan",
+      "cost": "free",
+      "authors": [
+        "effcol",
+        "iZ3D (original)",
+        "bo3b (open-source release)"
+      ],
+      "url": "https://github.com/Stereopticon-Org/wiz3D/blob/main/wiki/API-Vulkan.md",
+      "license": "LGPL-2.1",
+      "recommended": true,
+      "rendering_method": "Dual-View Rendering",
+      "headtracking": "None",
+      "native_outputs": [
+        "sbs_half",
+        "sr_weave"
+      ],
+      "pipeline_overrides": {},
+      "wiz3d_status": "working",
+      "wiz3d_section": "Vulkan Games",
+      "wiz3d_api_raw": "Vulkan",
+      "wiz3d_bits": "x64",
+      "notes": "Set the graphics API to Vulkan in the game's settings. DLSS works. The game folder is usually read-only, so the log goes to `%LOCALAPPDATA%\\wiz3D\\` and hotkey tuning is not saved. Needs wiz3D 0.5 or later. Do not run the game as administrator."
+    }
+  ],
+  "steam_app_id": "1174180"
 }

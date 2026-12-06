@@ -7,8 +7,10 @@
  *   Installed copy (Setup.exe): the new release's installer is downloaded and
  *   started, and Stereopticon quits so it can replace the files. Works the
  *   same for releases and nightly pre-releases.
- *   Portable copy or running from source: no self-update; the user is sent to
- *   the release page.
+ *   Linux AppImage: the new AppImage is downloaded over the old one and
+ *   Stereopticon restarts from it.
+ *   Portable copy, .tar.gz or running from source: no self-update; the user is
+ *   sent to the release page.
  *
  * The channel comes from Settings → About (stable, or beta with pre-releases).
  */
@@ -23,9 +25,14 @@ const REPO = 'Stereopticon-Org/Stereopticon';
 let electronApp = null;
 try { electronApp = require('electron').app; } catch { /* tests */ }
 
-/** Installed by the NSIS installer (has its uninstaller next to the exe). */
+// Set by the AppImage runtime to the .AppImage file being run.
+const appImagePath = () => (process.platform === 'linux' && process.env.APPIMAGE) || null;
+
+/** Installed by the NSIS installer (has its uninstaller next to the exe), or an AppImage. */
 function isInstalledCopy() {
     if (!electronApp?.isPackaged) return false;
+    if (appImagePath()) return true;
+    if (process.platform !== 'win32') return false;
     const dir = path.dirname(process.execPath);
     try { return fs.readdirSync(dir).some(f => /^Uninstall .*\.exe$/i.test(f)); }
     catch { return false; }
@@ -74,7 +81,9 @@ async function check() {
     // then 10), so take the highest version, not the first in the list.
     const rel = releases.reduce((best, r) =>
         !best || isNewer(r.tag_name.replace(/^v/, ''), best.tag_name.replace(/^v/, '')) ? r : best, null);
-    const setup = rel && (rel.assets || []).find(a => /Setup.*\.exe$/i.test(a.name));
+    // The file this platform updates from: the Windows installer or the AppImage.
+    const wanted = process.platform === 'linux' ? /\.AppImage$/i : /Setup.*\.exe$/i;
+    const setup = rel && (rel.assets || []).find(a => wanted.test(a.name));
     const latest = rel ? { version: rel.tag_name.replace(/^v/, ''), name: rel.name || rel.tag_name,
                            url: rel.html_url, prerelease: !!rel.prerelease,
                            setupUrl: setup?.browser_download_url || null, setupName: setup?.name || null,
@@ -112,6 +121,22 @@ async function downloadAndInstall(onProgress = () => {}) {
     const info = await check();
     if (!info.updateAvailable) throw new Error('No newer version was found.');
     if (!info.latest.setupUrl) throw new Error(`Release ${info.latest.version} has no installer to download.`);
+    const appImage = appImagePath();
+    if (appImage) {
+        // Download beside the running AppImage, then swap it in: the running
+        // copy keeps its open file, and the restart runs the new one.
+        const next = appImage + '.update';
+        await download(info.latest.setupUrl, next, info.latest.setupSize, onProgress);
+        if (info.latest.setupSize && fs.statSync(next).size !== info.latest.setupSize) {
+            fs.rmSync(next, { force: true });
+            throw new Error('The download was incomplete. Try again.');
+        }
+        fs.chmodSync(next, 0o755);
+        fs.renameSync(next, appImage);
+        electronApp.relaunch({ execPath: appImage, args: [] });
+        setTimeout(() => electronApp.quit(), 500);
+        return { version: info.latest.version };
+    }
     const dest = path.join(require('os').tmpdir(), info.latest.setupName);
     await download(info.latest.setupUrl, dest, info.latest.setupSize, onProgress);
     const got = require('fs').statSync(dest).size;

@@ -1,7 +1,8 @@
 name: Release
 
-# Push a version tag (e.g. v0.1.0) to build the Windows installer and the
-# portable zip and attach them to a draft GitHub release for that tag.
+# Push a version tag (e.g. v0.1.0) to build the Windows installer and portable
+# zip, then the Linux AppImage and .tar.gz, and attach them to a draft GitHub
+# release for that tag.
 # The tag must match "version" in package.json. Review the draft, add the
 # release notes from CHANGELOG.md, then publish it from the Releases page.
 on:
@@ -60,4 +61,49 @@ jobs:
         with:
           name: Stereopticon-portable
           path: dist/*-portable.zip
+          if-no-files-found: error
+
+  # After the Windows build, so both upload to the one draft release.
+  linux:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build the catalogue bundle
+        run: npm run bundle
+      # Start the app on a virtual screen and fail on any start-up error.
+      - name: Start-up check
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgbm1 libnss3 libasound2t64 > /dev/null
+          STEREOPTICON_SMOKE="$PWD/linux-smoke.png" xvfb-run -a npx electron . --no-sandbox
+      - name: Keep the start-up screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-screenshot
+          path: linux-smoke.png
+          if-no-files-found: ignore
+      - name: Add build-time keys
+        env:
+          SGDB_API_KEY: ${{ secrets.SGDB_API_KEY }}
+        run: |
+          node -e "require('fs').writeFileSync('modules/builtin-keys.json', JSON.stringify({ steamGridDb: process.env.SGDB_API_KEY || '' }))"
+      - name: Build (and upload to the draft release for a tag)
+        run: npm run dist:linux -- --publish ${{ startsWith(github.ref, 'refs/tags/') && 'always' || 'never' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Keep the Linux builds as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Stereopticon-linux
+          path: |
+            dist/*.AppImage
+            dist/*.tar.gz
           if-no-files-found: error

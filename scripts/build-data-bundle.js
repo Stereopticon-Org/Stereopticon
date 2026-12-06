@@ -73,7 +73,7 @@ function _buildPipelineOutputLookup(pipelines) {
 // when the user clicks a row.
 // Best wiz3D status across a game's wiz3D fixes, for the wiz3D status filter.
 // Fixes imported from the compatibility database carry no status: 'unknown'.
-const WIZ3D_STATUS_RANK = ['working', 'partial', 'untested', 'unknown', 'broken'];
+const WIZ3D_STATUS_RANK = ['working', 'mostly', 'partial', 'untested', 'unknown', 'broken'];
 function bestWiz3DStatus(fixes) {
     const statuses = fixes.filter(f => String(f.type).startsWith('wiz3d'))
         .map(f => WIZ3D_STATUS_RANK.includes(f.wiz3d_status) ? f.wiz3d_status : 'unknown');

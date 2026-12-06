@@ -94,7 +94,7 @@ function readPe(exePath) {
 
 /**
  * Best guess at the game's graphics API from its imports, in wiz3D's terms:
- * 'dx7' | 'dx8' | 'dx9' | 'dx10-11' | 'dx12' | 'opengl' | null.
+ * 'dx7' | 'dx8' | 'dx9' | 'dx10-11' | 'dx12' | 'opengl' | 'vulkan' | null.
  * A game importing both d3d9 and d3d11 is ambiguous and returns null.
  */
 function graphicsApiFromImports(imports = []) {
@@ -109,6 +109,7 @@ function graphicsApiFromImports(imports = []) {
     if (has('d3d8.dll'))   return 'dx8';
     if (has('ddraw.dll'))  return 'dx7';
     if (has('opengl32.dll')) return 'opengl';
+    if (has('vulkan-1.dll')) return 'vulkan';
     return null;
 }
 

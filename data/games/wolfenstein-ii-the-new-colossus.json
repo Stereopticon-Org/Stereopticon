@@ -2,16 +2,41 @@
   "id": "wolfensteiniithenewcolossus",
   "title": "Wolfenstein II: The New Colossus",
   "developer": "Unknown",
-  "graphics_api": "",
+  "graphics_api": "vulkan",
   "default_path": "",
-  "exe_name": "",
+  "exe_name": "NewColossus_x64vk.exe",
   "fixes": [
+    {
+      "id": "wolfenstein_ii_the_new_colossus_wiz3d_vulkan",
+      "name": "wiz3D (Vulkan)",
+      "type": "wiz3d_vulkan",
+      "cost": "free",
+      "authors": [
+        "effcol",
+        "iZ3D (original)",
+        "bo3b (open-source release)"
+      ],
+      "url": "https://github.com/Stereopticon-Org/wiz3D/blob/main/wiki/API-Vulkan.md",
+      "license": "LGPL-2.1",
+      "recommended": true,
+      "rendering_method": "Dual-View Rendering",
+      "headtracking": "None",
+      "native_outputs": [
+        "sr_weave"
+      ],
+      "pipeline_overrides": {},
+      "wiz3d_status": "mostly",
+      "wiz3d_section": "Vulkan Games",
+      "wiz3d_api_raw": "Vulkan",
+      "wiz3d_bits": "x64",
+      "notes": "Simulated Reality only: the game presents from a compute queue, so half side-by-side shows only the left eye and the on-screen display is not drawn. Needs wiz3D 0.5 or later. Do not run the game as administrator."
+    },
     {
       "id": "wolfenstein_ii_the_new_colossus_superdepth3d",
       "name": "SuperDepth3D",
       "type": "superdepth3d",
       "cost": "free",
-      "recommended": true,
+      "recommended": false,
       "rendering_method": "Depth Map Reprojection",
       "headtracking": "None",
       "native_outputs": [],
@@ -37,5 +62,5 @@
       "compat_mode": "3D"
     }
   ],
-  "steam_app_id": ""
+  "steam_app_id": "612880"
 }

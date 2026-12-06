@@ -1103,7 +1103,8 @@ const NATIVE_FORMAT_NAMES = { sbs: 'side-by-side', tab: 'top-and-bottom', interl
 // Whether Stereo Loom has to run with the selected game, and what to pick in it.
 function currentLoomPlan() {
     const fix = selectedProfile;
-    if (!fix) return null;
+    // Stereo Loom is a Windows program.
+    if (!fix || (window.api.platform && window.api.platform !== 'win32')) return null;
     const kind = fix.type === 'native_3d' ? 'native' : isWiz3DType(fix.type) ? 'wiz3d' : null;
     if (!kind) return null;
     return OutputRules.loomPlan({ kind, formats: fix.native_formats || [], exclusive: fix.native_exclusive || null,
@@ -3687,7 +3688,7 @@ const WIZ3D_STATUS_TEXT = {
     partial:  { label: 'Partly working', colour: 'var(--warn)', tip: 'Works with known problems; see the notes.' },
     untested: { label: 'Untested', colour: 'var(--text-dim)', tip: 'Listed by wiz3D but not yet tested.' },
     broken:   { label: 'Not working yet', colour: 'var(--danger)', tip: 'Known not to work with the current wiz3D.' },
-    unsupported: { label: 'Not supported yet', colour: 'var(--danger)', tip: 'wiz3D does not support this graphics API yet (DirectX 12 or Vulkan).' },
+    unsupported: { label: 'Not supported yet', colour: 'var(--danger)', tip: 'wiz3D does not support this graphics API yet (DirectX 12).' },
 };
 function wiz3dStatusHtml(fix) {
     if (!fix || !isWiz3DType(fix.type)) return '';
@@ -4816,7 +4817,9 @@ function showAppUpdatePopup(r) {
         `You have ${r.current}. ` + (r.latest.prerelease
             ? 'This is a nightly build: the newest changes, tested less than a release.'
             : 'This is a release.') +
-        (r.canInstall ? ' Stereopticon downloads the installer, closes, and the installer updates it.'
+        (r.canInstall ? (window.api.platform === 'linux'
+                          ? ' Stereopticon downloads the new AppImage in place of this one and restarts.'
+                          : ' Stereopticon downloads the installer, closes, and the installer updates it.')
                       : ' This copy cannot update itself (portable or run from source), so the download page opens.');
     const status = document.getElementById('appUpdatePopupStatus');
     status.textContent = '';
@@ -5096,8 +5099,8 @@ function visibleFixes(game) {
     return shown;
 }
 // Graphics APIs wiz3D's injector covers. A game that only uses others (DirectX 12,
-// OpenGL, Vulkan) is marked "not supported yet" instead of being offered one.
-const WIZ3D_APIS = ['dx7', 'dx8', 'dx9', 'dx10', 'dx11'];
+// OpenGL) is marked "not supported yet" instead of being offered one.
+const WIZ3D_APIS = ['dx7', 'dx8', 'dx9', 'dx10', 'dx11', 'vulkan'];
 function gameApis(game) {
     const list = [...(game?.graphics_apis || [])];
     for (const a of [].concat(game?.graphics_api || [])) {
@@ -5117,10 +5120,12 @@ function wiz3DUnsupportedApi(game) {
 function tryWiz3DFix(game) {
     if (!game._tryFix) {
         const unsupported = wiz3DUnsupportedApi(game);
+        const apis = gameApis(game);
+        const vulkanOnly = apis.includes('vulkan') && !apis.some(a => a !== 'vulkan' && WIZ3D_APIS.includes(a));
         game._tryFix = {
             id:          `${game.id}__wiz3d_try`,
             name:        unsupported ? `wiz3D (${unsupported} not supported yet)` : 'wiz3D',
-            type:        'wiz3d_wrapper',
+            type:        vulkanOnly ? 'wiz3d_vulkan' : 'wiz3d_wrapper',
             cost:        'free',
             authors:     ['wiz3D contributors'],
             url:         'https://github.com/Stereopticon-Org/wiz3D',

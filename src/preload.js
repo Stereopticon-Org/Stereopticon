@@ -2,6 +2,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
 
+// 'win32' or 'linux'. Stereo Loom and display detection are Windows only.
+platform: process.platform,
+
 resolveShippingExe: (exePath) => ipcRenderer.invoke('game:resolveShippingExe', { exePath }),
  
 onUEVRInjectStatus: (callback) => {

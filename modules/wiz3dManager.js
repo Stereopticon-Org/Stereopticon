@@ -99,12 +99,24 @@ function toRelease(rel) {
 // wiz3D's nightly is one rolling pre-release, tagged "nightly-latest" and
 // replaced by every push. Name each build after its version, date and commit,
 // so a new one is seen as an update and old downloads are not overwritten.
+// The title reads "wiz3D nightly 0.5.0-dev (2026-12-06 / 4b08b819)" and the
+// zip is always wiz3D-nightly.zip; older nightlies put the date and commit in
+// the zip's name instead.
 function nightlyRelease(rel, asset) {
     const version = /(\d+\.\d+\.\d+)/.exec(rel.name || '')?.[1];
-    const stamp = /(\d{4}-\d{2}-\d{2})-([0-9a-f]{7,40})\.zip$/i.exec(asset.name);
-    if (!version || !stamp) return null;
+    if (!version) return null;
+    let date, sha;
+    const inTitle = /(\d{4}-\d{2}-\d{2})\s*\/\s*([0-9a-f]{7,40})/i.exec(rel.name || '');
+    const inFile = /(\d{4}-\d{2}-\d{2})-([0-9a-f]{7,40})\.zip$/i.exec(asset.name);
+    if (inTitle) [, date, sha] = inTitle;
+    else if (inFile) [, date, sha] = inFile;
+    else {
+        date = String(asset.updated_at || asset.created_at || rel.published_at || '').slice(0, 10);
+        sha = /^[0-9a-f]{7,40}$/i.test(rel.target_commitish || '') ? rel.target_commitish : '';
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !sha) return null;
     return {
-        tag:         `v${version}-nightly.${stamp[1]}-${stamp[2]}`,
+        tag:         `v${version}-nightly.${date}-${sha.slice(0, 8).toLowerCase()}`,
         name:        rel.name,
         prerelease:  true,
         // The release keeps its first publishing date; the file's is this build's.

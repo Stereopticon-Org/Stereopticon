@@ -12,6 +12,8 @@
  *   Windows    the installed-programs list (EA app, Battle.net, Rockstar,
  *              GOG and standalone installers all register there)
  *
+ * On Linux: Steam (native, Flatpak or Snap) and Heroic (Epic and GOG).
+ *
  * Everything is read once per scan, asynchronously (no blocking registry
  * calls on the main thread), and matched against the catalogue in memory.
  * The result is cached at ~/.stereopticon/cache/libraries.json so the next
@@ -24,6 +26,9 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { BASE } = require('./appSettings');
 const { isInside } = require('./appPaths');
+const os = require('os');
+
+const IS_WINDOWS = process.platform === 'win32';
 
 const CACHE_FILE = path.join(BASE, 'cache', 'libraries.json');
 
@@ -32,6 +37,7 @@ const slugOf = s => String(s || '').toLowerCase()
 const tick = () => new Promise(r => setImmediate(r));
 
 function regQuery(key) {
+    if (!IS_WINDOWS) return Promise.resolve('');
     return new Promise(resolve => {
         execFile('reg', ['query', key, '/s'], { windowsHide: true, maxBuffer: 32 * 1024 * 1024, timeout: 20000 },
             (err, out) => resolve(err ? '' : String(out)));
@@ -50,22 +56,39 @@ function parseReg(out) {
 }
 async function exists(p) { try { await fsp.access(p); return true; } catch { return false; } }
 async function readdirSafe(p) { try { return await fsp.readdir(p, { withFileTypes: true }); } catch { return []; } }
-const normDir = d => path.resolve(String(d).replace(/\//g, '\\')).replace(/\\+$/, '').toLowerCase();
+const normDir = d => IS_WINDOWS
+    ? path.resolve(String(d).replace(/\//g, '\\')).replace(/\\+$/, '').toLowerCase()
+    : path.resolve(String(d)).replace(/\/+$/, '');
 
 // ── Steam ────────────────────────────────────────────────────────
 
+// Where Steam keeps itself on Linux: native, Flatpak and Snap installs
+// (~/.steam/steam is usually a link to one of them).
+function linuxSteamRoots() {
+    const home = os.homedir();
+    return [
+        path.join(home, '.local', 'share', 'Steam'),
+        path.join(home, '.steam', 'steam'),
+        path.join(home, '.steam', 'root'),
+        path.join(home, '.var', 'app', 'com.valvesoftware.Steam', '.local', 'share', 'Steam'),
+        path.join(home, 'snap', 'steam', 'common', '.local', 'share', 'Steam'),
+    ].map(p => { try { return fs.realpathSync(p); } catch { return null; } }).filter(Boolean);
+}
+
 async function steamLibraries() {
-    const roots = new Set(['C:\\Program Files (x86)\\Steam', 'C:\\Program Files\\Steam']);
+    const roots = new Set(IS_WINDOWS ? ['C:\\Program Files (x86)\\Steam', 'C:\\Program Files\\Steam'] : linuxSteamRoots());
     const reg = parseReg(await regQuery('HKCU\\SOFTWARE\\Valve\\Steam'));
     for (const b of reg) if (b.values.SteamPath) roots.add(b.values.SteamPath.replace(/\//g, '\\'));
+    const key = p => IS_WINDOWS ? p.toLowerCase() : p.replace(/\/+$/, '');
     const libs = new Map();
     for (const root of roots) {
         let text;
         try { text = await fsp.readFile(path.join(root, 'steamapps', 'libraryfolders.vdf'), 'utf8'); } catch { continue; }
-        libs.set(root.toLowerCase(), root);
+        if (!libs.has(key(root))) libs.set(key(root), root);
         for (const m of text.matchAll(/"path"\s+"([^"]+)"/gi)) {
-            const lib = m[1].replace(/\\\\/g, '\\');
-            if (!libs.has(lib.toLowerCase())) libs.set(lib.toLowerCase(), lib);
+            let lib = m[1].replace(/\\\\/g, '\\');
+            if (!IS_WINDOWS) { try { lib = fs.realpathSync(lib); } catch { /* not connected */ } }
+            if (!libs.has(key(lib))) libs.set(key(lib), lib);
         }
     }
     const out = [];
@@ -90,6 +113,40 @@ async function steamGames(libs) {
                        dir: path.join(steamapps, 'common', installdir) });
         }
         await tick();
+    }
+    return out;
+}
+
+// ── Heroic (Epic and GOG on Linux) ───────────────────────────────
+
+function heroicConfigDirs() {
+    const home = os.homedir();
+    const xdg = process.env.XDG_CONFIG_HOME || path.join(home, '.config');
+    return [path.join(xdg, 'heroic'), path.join(home, '.var', 'app', 'com.heroicgameslauncher.hgl', 'config', 'heroic')];
+}
+const heroicUrl = (runner, appName) => `heroic://launch?appName=${encodeURIComponent(appName)}&runner=${runner}`;
+
+async function heroicGames(dirs = heroicConfigDirs()) {
+    const out = [];
+    const readJson = async p => { try { return JSON.parse(await fsp.readFile(p, 'utf8')); } catch { return null; } };
+    for (const dir of dirs) {
+        // Epic games, installed through Legendary.
+        const epic = await readJson(path.join(dir, 'legendaryConfig', 'legendary', 'installed.json'));
+        for (const [appName, g] of Object.entries(epic || {})) {
+            if (!g?.install_path) continue;
+            out.push({ source: 'epic', title: g.title || path.basename(g.install_path), dir: g.install_path,
+                       exe: g.executable ? path.join(g.install_path, g.executable) : null,
+                       launchUrl: heroicUrl('legendary', g.app_name || appName) });
+        }
+        // GOG games: Windows builds only, as native Linux builds cannot take wiz3D.
+        const gog = await readJson(path.join(dir, 'gog_store', 'installed.json'));
+        const library = await readJson(path.join(dir, 'store_cache', 'gog_library.json'));
+        const titles = new Map((library?.games || []).map(g => [String(g.app_name), g.title]));
+        for (const g of gog?.installed || []) {
+            if (!g?.install_path || g.platform === 'linux') continue;
+            out.push({ source: 'gog', title: titles.get(String(g.appName)) || path.basename(g.install_path),
+                       dir: g.install_path, launchUrl: heroicUrl('gog', g.appName) });
+        }
     }
     return out;
 }
@@ -298,9 +355,9 @@ async function windowsPrograms() {
  */
 async function discoverAll() {
     const libs = await steamLibraries();
-    const groups = await Promise.all([
-        steamGames(libs), epicGames(), gogGames(), ubisoftGames(), xboxGames(), windowsPrograms(),
-    ]);
+    const groups = await Promise.all(IS_WINDOWS
+        ? [steamGames(libs), epicGames(), gogGames(), ubisoftGames(), xboxGames(), windowsPrograms()]
+        : [steamGames(libs), heroicGames()]);
     const byDir = new Map();
     for (const e of groups.flat()) {
         if (!e.dir) continue;
@@ -396,4 +453,4 @@ function cached() {
     try { return JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch { return null; }
 }
 
-module.exports = { parseGamingRoot, titleForExe, scan, cached, discoverAll, steamLibraries, parseReg, slugOf };
+module.exports = { parseGamingRoot, titleForExe, scan, cached, discoverAll, steamLibraries, parseReg, slugOf, heroicGames };

@@ -16,6 +16,7 @@
     "test": "node --test \"test/**/*.test.js\"",
     "bundle": "node scripts/build-data-bundle.js",
     "dist": "node scripts/build-data-bundle.js && electron-builder --win",
+    "dist:linux": "node scripts/build-data-bundle.js && electron-builder --linux",
     "setup": "node scripts/download-tools.js",
     "setup:force": "node scripts/download-tools.js --force",
     "icons": "electron scripts/render-icons.js"
@@ -61,6 +62,27 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "category": "Game",
+      "executableName": "stereopticon",
+      "synopsis": "Launcher for playing PC games in stereo 3D",
+      "artifactName": "${productName}-${version}-linux-x86_64.${ext}"
     },
     "publish": [
       {

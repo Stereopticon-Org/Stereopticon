@@ -21,3 +21,30 @@ jobs:
       - run: npm test
       - name: Build the catalogue bundle
         run: npm run bundle
+
+  # Linux: the tests, and the app starting on a virtual screen.
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build the catalogue bundle
+        run: npm run bundle
+      # Start the app on a virtual screen and fail on any start-up error.
+      - name: Start-up check
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgbm1 libnss3 libasound2t64 > /dev/null
+          STEREOPTICON_SMOKE="$PWD/linux-smoke.png" xvfb-run -a npx electron . --no-sandbox
+      - name: Keep the start-up screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-screenshot
+          path: linux-smoke.png
+          if-no-files-found: ignore

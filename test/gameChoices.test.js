@@ -75,7 +75,8 @@ test('a game can be added from its exe and its exe guessed', () => {
     const g = userGames.addFromExe(path.join(dir, 'bin', 'MyGame.exe'), 'My Game');
     assert.match(g.id, /^user_my-game/);
     assert.strictEqual(g.exe_name, 'MyGame.exe');
-    assert.strictEqual(g.cpu_architecture, process.arch === 'ia32' ? 'x86' : process.arch);
+    // node itself stands in for a game's exe; it is only a Windows program on Windows.
+    if (process.platform === 'win32') assert.strictEqual(g.cpu_architecture, process.arch === 'ia32' ? 'x86' : process.arch);
     assert.ok(userGames.sidebarRows().some(r => r.id === g.id && r.user_game));
     assert.strictEqual(userGames.getOne(g.id).title, 'My Game');
     assert.strictEqual(userGames.addFromExe(path.join(dir, 'bin', 'MyGame.exe')).id, g.id, 'no duplicates');

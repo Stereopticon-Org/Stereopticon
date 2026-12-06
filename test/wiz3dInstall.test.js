@@ -20,7 +20,8 @@ fs.writeFileSync(path.join(data, 'tools', 'wiz3d', 'current.json'), JSON.stringi
 const installer = require('../modules/installer');
 const peInfo    = require('../modules/peInfo');
 
-test('the PE reader recognises a real executable', () => {
+// node.exe is the sample Windows program, so this runs on Windows only.
+test('the PE reader recognises a real executable', { skip: process.platform !== 'win32' }, () => {
     const pe = peInfo.readPe(process.execPath);
     assert.ok(pe, 'node.exe parses');
     assert.strictEqual(pe.arch, process.arch === 'ia32' ? 'x86' : process.arch);
